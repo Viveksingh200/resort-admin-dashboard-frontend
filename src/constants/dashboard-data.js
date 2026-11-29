@@ -110,7 +110,7 @@ export const OCCUPANCY_BREAKDOWN = {
   segments: [
     { label: "Occupied", count: 22, color: "#1b4332" },
     { label: "Available", count: 5, color: "#e5e3dc" },
-    { label: "Cleaning", count: 2, color: "#c2956e" },
+    { label: "Maintenance", count: 2, color: "#c2956e" },
     { label: "Reserved", count: 1, color: "#dcc5b1" },
   ],
 };
@@ -120,28 +120,28 @@ export const ROOM_CATEGORIES = [
     name: "Lakeview Suites",
     occupied: 8,
     total: 10,
-    cleaning: 1,
+    maintenance: 1,
     rate: "₹14,500/nt",
   },
   {
     name: "Heritage Villas",
     occupied: 6,
     total: 8,
-    cleaning: 0,
+    maintenance: 0,
     rate: "₹22,000/nt",
   },
   {
     name: "Garden Pavilions",
     occupied: 5,
     total: 7,
-    cleaning: 1,
+    maintenance: 1,
     rate: "₹9,800/nt",
   },
   {
     name: "Poolside Cottages",
     occupied: 3,
     total: 5,
-    cleaning: 0,
+    maintenance: 0,
     rate: "₹12,200/nt",
   },
 ];

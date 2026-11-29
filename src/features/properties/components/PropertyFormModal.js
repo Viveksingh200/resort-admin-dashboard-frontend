@@ -20,7 +20,7 @@ function buildInitialCategories(property) {
       nightlyRate: String(cat.nightlyRate),
       sampleRoomNumber: cat.sampleRoomNumber || "101",
       occupied: cat.occupied || 0,
-      cleaning: cat.cleaning || 0,
+      maintenance: cat.maintenance ?? cat.cleaning ?? 0,
     }));
   }
 
@@ -32,7 +32,7 @@ function buildInitialCategories(property) {
       nightlyRate: "9500",
       sampleRoomNumber: "101",
       occupied: 0,
-      cleaning: 0,
+      maintenance: 0,
     },
     {
       id: "",
@@ -41,7 +41,7 @@ function buildInitialCategories(property) {
       nightlyRate: "16500",
       sampleRoomNumber: "201",
       occupied: 0,
-      cleaning: 0,
+      maintenance: 0,
     },
   ];
 }
@@ -102,7 +102,7 @@ function PropertyFormBody({ initialProperty, onSave, onCancel }) {
         nightlyRate: "11000",
         sampleRoomNumber: String((prev.length + 1) * 100 + 1),
         occupied: 0,
-        cleaning: 0,
+        maintenance: 0,
       },
     ]);
   }
@@ -147,7 +147,7 @@ function PropertyFormBody({ initialProperty, onSave, onCancel }) {
           nightlyRate: Math.max(500, Number(cat.nightlyRate) || 8500),
           sampleRoomNumber: cat.sampleRoomNumber.trim() || "101",
           occupied: cat.occupied || 0,
-          cleaning: cat.cleaning || 0,
+          maintenance: cat.maintenance ?? 0,
         })),
       },
       { switchImmediately }
@@ -291,7 +291,7 @@ function PropertyFormBody({ initialProperty, onSave, onCancel }) {
                   onChange={(e) =>
                     handleCategoryChange(idx, "name", e.target.value)
                   }
-                  className="h-8 w-full rounded-md border border-[#eceae3] bg-[#faf9f6] px-2.5 text-xs text-[#181e1b] outline-none focus:border-[#1b4332] focus:bg-white"
+                  className="h-9 w-full rounded-md border border-[#eceae3] bg-[#faf9f6] px-2.5 text-base text-[#181e1b] outline-none focus:border-[#1b4332] focus:bg-white sm:h-8 sm:text-xs"
                 />
               </div>
               <div className="col-span-4 sm:col-span-2">
@@ -305,7 +305,7 @@ function PropertyFormBody({ initialProperty, onSave, onCancel }) {
                   onChange={(e) =>
                     handleCategoryChange(idx, "total", e.target.value)
                   }
-                  className="h-8 w-full rounded-md border border-[#eceae3] bg-[#faf9f6] px-2 text-xs tabular-nums text-[#181e1b] outline-none focus:border-[#1b4332] focus:bg-white"
+                  className="h-9 w-full rounded-md border border-[#eceae3] bg-[#faf9f6] px-2.5 text-base tabular-nums text-[#181e1b] outline-none focus:border-[#1b4332] focus:bg-white sm:h-8 sm:px-2 sm:text-xs"
                 />
               </div>
               <div className="col-span-6 sm:col-span-3">
@@ -320,7 +320,7 @@ function PropertyFormBody({ initialProperty, onSave, onCancel }) {
                   onChange={(e) =>
                     handleCategoryChange(idx, "nightlyRate", e.target.value)
                   }
-                  className="h-8 w-full rounded-md border border-[#eceae3] bg-[#faf9f6] px-2 text-xs tabular-nums text-[#181e1b] outline-none focus:border-[#1b4332] focus:bg-white"
+                  className="h-9 w-full rounded-md border border-[#eceae3] bg-[#faf9f6] px-2.5 text-base tabular-nums text-[#181e1b] outline-none focus:border-[#1b4332] focus:bg-white sm:h-8 sm:px-2 sm:text-xs"
                 />
               </div>
               <div className="col-span-2 flex items-center justify-end gap-1">

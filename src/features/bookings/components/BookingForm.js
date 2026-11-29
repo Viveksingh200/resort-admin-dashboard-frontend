@@ -19,10 +19,24 @@ export default function BookingForm({ onSubmit }) {
 
   const roomOptions = useMemo(
     () =>
-      activeProperty.roomCategories.map((cat) => ({
-        value: cat.id,
-        label: `Room ${cat.sampleRoomNumber} · ${cat.name} (${cat.rate})`,
-      })),
+      activeProperty.roomCategories.map((cat) => {
+        const freeCount = Math.max(
+          0,
+          cat.total - cat.occupied - (cat.maintenance || 0) - (cat.reserved || 0)
+        );
+        const isPaused = cat.isAvailableForBooking === false;
+        const availabilityLabel = isPaused
+          ? "Paused"
+          : freeCount > 0
+            ? `${freeCount} free`
+            : "Full";
+
+        return {
+          value: cat.id,
+          label: `Room ${cat.sampleRoomNumber} · ${cat.name} (${cat.rate} · ${availabilityLabel})`,
+          disabled: isPaused,
+        };
+      }),
     [activeProperty.roomCategories]
   );
 
@@ -42,9 +56,11 @@ export default function BookingForm({ onSubmit }) {
   const [errors, setErrors] = useState({});
   const [createdRecord, setCreatedRecord] = useState(null);
 
-  const selectedRoomId = roomOptions.some((opt) => opt.value === formData.roomId)
+  const selectedRoomId = roomOptions.some(
+    (opt) => opt.value === formData.roomId && !opt.disabled
+  )
     ? formData.roomId
-    : roomOptions[0]?.value || "";
+    : (roomOptions.find((opt) => !opt.disabled) || roomOptions[0])?.value || "";
 
   function handleChange(field, value) {
     setFormData((prev) => ({ ...prev, [field]: value }));

@@ -40,15 +40,18 @@ const DONUT_CIRCUMFERENCE = 2 * Math.PI * DONUT_RADIUS;
 function buildDonutData(property) {
   const total = Math.max(1, Number(property?.totalRooms) || 30);
   const occupied = Math.max(0, Number(property?.occupiedRooms) || 0);
-  const cleaning = Math.max(0, Number(property?.cleaningRooms) || 0);
+  const maintenance = Math.max(
+    0,
+    Number(property?.maintenanceRooms ?? property?.cleaningRooms) || 0
+  );
   const reserved = Math.max(0, Number(property?.reservedRooms) || 0);
-  const available = Math.max(0, total - occupied - cleaning - reserved);
+  const available = Math.max(0, total - occupied - maintenance - reserved);
   const occupiedPercent = Math.round((occupied / total) * 100);
 
   const rawSegments = [
     { label: "Occupied", count: occupied, color: "#1b4332" },
     { label: "Available", count: available, color: "#e5e3dc" },
-    { label: "Cleaning", count: cleaning, color: "#c2956e" },
+    { label: "Maintenance", count: maintenance, color: "#c2956e" },
     { label: "Reserved", count: reserved, color: "#dcc5b1" },
   ];
 
@@ -360,14 +363,25 @@ export default function DashboardPage() {
   const revenueSeries = REVENUE_SERIES[periodKey];
 
   const kpiCards = useMemo(() => {
-    if (isDefaultProperty) return KPI_CARDS;
+    const totalRooms = activeProperty.totalRooms;
+    const occupiedRooms = activeProperty.occupiedRooms;
+
+    if (isDefaultProperty) {
+      return KPI_CARDS.map((card) =>
+        card.id === "rooms-occupied"
+          ? {
+              ...card,
+              value: String(occupiedRooms),
+              leftNote: `of ${totalRooms} rooms`,
+            }
+          : card
+      );
+    }
 
     const liveBookingTotal = bookings.reduce(
       (sum, b) => sum + parseInrAmount(b.totalAmount),
       0
     );
-    const totalRooms = activeProperty.totalRooms;
-    const occupiedRooms = activeProperty.occupiedRooms;
 
     return [
       {
@@ -405,10 +419,10 @@ export default function DashboardPage() {
       },
       {
         id: "pending-tasks",
-        label: "Cleaning Units",
-        value: String(activeProperty.cleaningRooms),
-        leftNote: "Housekeeping queue",
-        rightNote: "Ready to assign",
+        label: "Maintenance",
+        value: String(activeProperty.maintenanceRooms),
+        leftNote: "Rooms under repair",
+        rightNote: "Blocked from booking",
         rightTone: "neutral",
         trendIcon: "clock",
         icon: "tasks",
@@ -581,7 +595,7 @@ export default function DashboardPage() {
               label: "Tasks",
               value: isDefaultProperty
                 ? "8"
-                : String(activeProperty.cleaningRooms),
+                : String(activeProperty.maintenanceRooms),
               bar: "bg-[#eb8f7a]",
             },
           ].map((tile) => (

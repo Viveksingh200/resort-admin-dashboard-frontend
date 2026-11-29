@@ -29,11 +29,17 @@ export default function Select({
             {placeholder}
           </option>
         ) : null}
-        {options.map((option) => (
-          <option key={option.value} value={option.value}>
-            {option.label}
-          </option>
-        ))}
+        {options.map((option) => {
+          const isString = typeof option === "string";
+          const val = isString ? option : option.value;
+          const text = isString ? option : option.label;
+          const isDisabled = isString ? false : Boolean(option.disabled);
+          return (
+            <option key={val} value={val} disabled={isDisabled}>
+              {text}
+            </option>
+          );
+        })}
       </select>
       {error ? <p className="text-xs text-[#b9503a]">{error}</p> : null}
     </div>

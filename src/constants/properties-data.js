@@ -21,7 +21,7 @@ export const INITIAL_PROPERTIES = [
     status: "Active",
     totalRooms: 30,
     occupiedRooms: 22,
-    cleaningRooms: 2,
+    maintenanceRooms: 2,
     reservedRooms: 1,
     restaurantTables: 12,
     checkInTime: "14:00",
@@ -43,7 +43,9 @@ export const INITIAL_PROPERTIES = [
         rate: "₹14,500/nt",
         total: 10,
         occupied: 8,
-        cleaning: 1,
+        maintenance: 1,
+        reserved: 1,
+        isAvailableForBooking: true,
       },
       {
         id: "villa-02",
@@ -55,7 +57,9 @@ export const INITIAL_PROPERTIES = [
         rate: "₹22,000/nt",
         total: 8,
         occupied: 6,
-        cleaning: 0,
+        maintenance: 0,
+        reserved: 0,
+        isAvailableForBooking: true,
       },
       {
         id: "garden-06",
@@ -67,7 +71,9 @@ export const INITIAL_PROPERTIES = [
         rate: "₹9,800/nt",
         total: 7,
         occupied: 5,
-        cleaning: 1,
+        maintenance: 1,
+        reserved: 0,
+        isAvailableForBooking: true,
       },
       {
         id: "cottage-03",
@@ -79,7 +85,9 @@ export const INITIAL_PROPERTIES = [
         rate: "₹12,200/nt",
         total: 5,
         occupied: 3,
-        cleaning: 0,
+        maintenance: 0,
+        reserved: 0,
+        isAvailableForBooking: true,
       },
     ],
   },
@@ -107,10 +115,15 @@ export function normalizeRoomCategories(propertyId, rawCategories = []) {
       const nightlyRate = Math.max(500, Number(cat.nightlyRate) || 8500);
       const total = Math.max(1, Number(cat.total) || 1);
       const occupied = Math.min(total, Math.max(0, Number(cat.occupied) || 0));
-      const cleaning = Math.min(
+      const maintenance = Math.min(
         Math.max(0, total - occupied),
-        Math.max(0, Number(cat.cleaning) || 0)
+        Math.max(0, Number(cat.maintenance ?? cat.cleaning) || 0)
       );
+      const reserved = Math.min(
+        Math.max(0, total - occupied - maintenance),
+        Math.max(0, Number(cat.reserved) || 0)
+      );
+      const isAvailableForBooking = cat.isAvailableForBooking !== false;
       const roomNum =
         cat.sampleRoomNumber?.trim() || String((index + 1) * 100 + 1);
       const cleanName = cat.name.trim();
@@ -131,7 +144,9 @@ export function normalizeRoomCategories(propertyId, rawCategories = []) {
         rate: `₹${nightlyRate.toLocaleString("en-IN")}/nt`,
         total,
         occupied,
-        cleaning,
+        maintenance,
+        reserved,
+        isAvailableForBooking,
       };
     });
 }

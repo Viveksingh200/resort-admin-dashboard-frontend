@@ -37,14 +37,28 @@ function normalizePropertyRecord(prop) {
             nightlyRate: 9500,
             total: Math.max(1, Number(prop.totalRooms) || 8),
             occupied: Math.max(0, Number(prop.occupiedRooms) || 0),
-            cleaning: Math.max(0, Number(prop.cleaningRooms) || 0),
+            maintenance: Math.max(
+              0,
+              Number(prop.maintenanceRooms ?? prop.cleaningRooms) || 0
+            ),
           },
         ]
   );
 
   const totalRooms = categories.reduce((sum, cat) => sum + cat.total, 0);
   const occupiedRooms = categories.reduce((sum, cat) => sum + cat.occupied, 0);
-  const cleaningRooms = categories.reduce((sum, cat) => sum + cat.cleaning, 0);
+  const maintenanceRooms = categories.reduce(
+    (sum, cat) => sum + cat.maintenance,
+    0
+  );
+  const categoryReservedSum = categories.reduce(
+    (sum, cat) => sum + (cat.reserved || 0),
+    0
+  );
+  const hasExplicitReserved = categories.some((cat) => cat.reserved !== undefined);
+  const reservedRooms = hasExplicitReserved
+    ? categoryReservedSum
+    : Math.max(0, Number(prop.reservedRooms) || 0);
 
   return {
     ...prop,
@@ -52,8 +66,8 @@ function normalizePropertyRecord(prop) {
       prop.shortName?.trim() || formatShortPropertyName(prop.name),
     totalRooms,
     occupiedRooms,
-    cleaningRooms,
-    reservedRooms: Math.max(0, Number(prop.reservedRooms) || 0),
+    maintenanceRooms,
+    reservedRooms,
     restaurantTables: Math.max(0, Number(prop.restaurantTables) || 6),
     gstRate: Math.max(0, Number(prop.gstRate ?? 12)),
     roomCategories: categories,
@@ -179,7 +193,7 @@ export function useProperties() {
               nightlyRate: Number(formData.baseRate) || 9500,
               total: Math.max(1, Number(formData.totalRooms) || 10),
               occupied: 0,
-              cleaning: 0,
+              maintenance: 0,
             },
           ]
     );
@@ -267,6 +281,95 @@ export function useProperties() {
     return true;
   }
 
+  function updateRoomCategory(propertyId, categoryId, patch) {
+    loadFromStorageOnce();
+    const updatedList = memoryState.properties.map((prop) => {
+      if (prop.id !== propertyId) return prop;
+      const nextCategories = prop.roomCategories.map((cat) =>
+        cat.id === categoryId
+          ? {
+              ...cat,
+              ...patch,
+              ...(patch.name !== undefined
+                ? {
+                    pluralName:
+                      patch.pluralName ||
+                      (patch.name.trim().endsWith("s")
+                        ? patch.name.trim()
+                        : `${patch.name.trim()}s`),
+                    tier:
+                      patch.tier ||
+                      patch.name.trim().split(/\s+/)[0] ||
+                      cat.tier,
+                  }
+                : {}),
+            }
+          : cat
+      );
+      return normalizePropertyRecord({
+        ...prop,
+        roomCategories: normalizeRoomCategories(propertyId, nextCategories),
+      });
+    });
+
+    persistAndUpdate({
+      ...memoryState,
+      properties: updatedList,
+    });
+  }
+
+  function addRoomCategory(propertyId, categoryData) {
+    loadFromStorageOnce();
+    const updatedList = memoryState.properties.map((prop) => {
+      if (prop.id !== propertyId) return prop;
+      const nextCategories = normalizeRoomCategories(propertyId, [
+        ...prop.roomCategories,
+        {
+          ...categoryData,
+          id: `${propertyId.toLowerCase()}-cat-${Date.now()}`,
+        },
+      ]);
+      return normalizePropertyRecord({
+        ...prop,
+        roomCategories: nextCategories,
+      });
+    });
+
+    persistAndUpdate({
+      ...memoryState,
+      properties: updatedList,
+    });
+  }
+
+  function removeRoomCategory(propertyId, categoryId) {
+    loadFromStorageOnce();
+    let removed = false;
+    const updatedList = memoryState.properties.map((prop) => {
+      if (prop.id !== propertyId || prop.roomCategories.length <= 1) {
+        return prop;
+      }
+      const nextCategories = prop.roomCategories.filter(
+        (cat) => cat.id !== categoryId
+      );
+      if (nextCategories.length === prop.roomCategories.length) {
+        return prop;
+      }
+      removed = true;
+      return normalizePropertyRecord({
+        ...prop,
+        roomCategories: nextCategories,
+      });
+    });
+
+    if (removed) {
+      persistAndUpdate({
+        ...memoryState,
+        properties: updatedList,
+      });
+    }
+    return removed;
+  }
+
   return {
     properties: state.properties,
     activePropertyId: activeProperty?.id || DEFAULT_PROPERTY_ID,
@@ -275,5 +378,8 @@ export function useProperties() {
     addProperty,
     updateProperty,
     removeProperty,
+    updateRoomCategory,
+    addRoomCategory,
+    removeRoomCategory,
   };
 }
