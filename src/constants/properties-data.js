@@ -161,6 +161,19 @@ function computeUnitStatus(index, { occupied, maintenance, reserved }) {
   return "Available";
 }
 
+function getBackendOrigin() {
+  const api = process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000/api";
+  return api.replace(/\/api\/?$/, "");
+}
+
+function resolveExportIcalUrl(existingUrl, propSlug, unitId) {
+  const liveUrl = `${getBackendOrigin()}/api/ical/${propSlug}/${unitId}.ics`;
+  if (!existingUrl || existingUrl.startsWith("https://crm.resortia.in")) {
+    return liveUrl;
+  }
+  return existingUrl;
+}
+
 export function buildRoomUnits(propertyId, cat, categoryIndex = 0) {
   const propSlug = slugify(propertyId || DEFAULT_PROPERTY_ID);
   const existingUnits = Array.isArray(cat.units) ? cat.units : [];
@@ -221,9 +234,7 @@ export function buildRoomUnits(propertyId, cat, categoryIndex = 0) {
       status:
         existing?.status ||
         computeUnitStatus(idx, { occupied, maintenance, reserved }),
-      exportIcalUrl:
-        existing?.exportIcalUrl ||
-        `https://crm.resortia.in/api/ical/${propSlug}/${unitId}.ics`,
+      exportIcalUrl: resolveExportIcalUrl(existing?.exportIcalUrl, propSlug, unitId),
       icalFeeds,
       lastIcalSyncAt:
         existing?.lastIcalSyncAt ||
