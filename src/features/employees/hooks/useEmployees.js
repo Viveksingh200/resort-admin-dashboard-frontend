@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useSyncExternalStore } from "react";
+import { apiClient, hasBackendToken, syncWithBackend } from "@/lib/api-client";
 import { INITIAL_EMPLOYEES } from "@/constants/employees-data";
 import { DEFAULT_PROPERTY_ID } from "@/constants/properties-data";
 import {
@@ -12,6 +13,7 @@ const STORAGE_KEY = "resortia_employees_v1";
 
 let memoryEmployees = INITIAL_EMPLOYEES;
 let hydrated = false;
+let hydratedFromApi = false;
 const listeners = new Set();
 
 function emitChange() {
@@ -21,6 +23,14 @@ function emitChange() {
 }
 
 function loadFromStorageOnce() {
+  if (typeof window !== "undefined" && !hydratedFromApi && hasBackendToken()) {
+    hydratedFromApi = true;
+    syncWithBackend(() => apiClient.get("/employees")).then((res) => {
+      if (Array.isArray(res?.data?.employees)) {
+        setEmployeesStore(res.data.employees);
+      }
+    });
+  }
   if (hydrated || typeof window === "undefined") return;
   hydrated = true;
   try {
@@ -148,6 +158,7 @@ export function useEmployees() {
     };
 
     setEmployeesStore((prev) => [newEmployee, ...prev]);
+    syncWithBackend(() => apiClient.post("/employees", newEmployee));
     return newEmployee;
   }
 
@@ -173,6 +184,7 @@ export function useEmployees() {
         };
       })
     );
+    syncWithBackend(() => apiClient.patch(`/employees/${id}`, patch));
   }
 
   function markAttendance(id, status) {
@@ -210,6 +222,9 @@ export function useEmployees() {
         };
       })
     );
+    syncWithBackend(() =>
+      apiClient.patch(`/employees/${id}/attendance`, { status })
+    );
   }
 
   function toggleSalaryStatus(id) {
@@ -223,10 +238,14 @@ export function useEmployees() {
           : emp
       )
     );
+    syncWithBackend(() =>
+      apiClient.post(`/employees/${id}/salary/toggle`, {})
+    );
   }
 
   function removeEmployee(id) {
     setEmployeesStore((prev) => prev.filter((emp) => emp.id !== id));
+    syncWithBackend(() => apiClient.delete(`/employees/${id}`));
   }
 
   return {

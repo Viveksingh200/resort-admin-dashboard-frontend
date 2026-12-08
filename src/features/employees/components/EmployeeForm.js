@@ -4,6 +4,11 @@ import { useState } from "react";
 import Input from "@/components/ui/Input";
 import Select from "@/components/ui/Select";
 import Button from "@/components/ui/Button";
+import { useToast } from "@/components/ui/ToastProvider";
+import {
+  employeeFormSchema,
+  validateWithYupSync,
+} from "@/lib/validation/schemas";
 import {
   ATTENDANCE_STATUSES,
   EMPLOYEE_DEPARTMENTS,
@@ -16,6 +21,7 @@ export default function EmployeeForm({
   onSubmit,
   onCancel,
 }) {
+  const toast = useToast();
   const [formData, setFormData] = useState({
     name: initialEmployee?.name || "",
     roleTitle: initialEmployee?.roleTitle || "",
@@ -35,36 +41,38 @@ export default function EmployeeForm({
     accountNote: initialEmployee?.accountNote || "",
     attendanceToday: initialEmployee?.attendanceToday || "Present",
   });
-  const [error, setError] = useState("");
+  const [errors, setErrors] = useState({});
 
   function handleChange(field, value) {
     setFormData((prev) => ({ ...prev, [field]: value }));
-    if (error) setError("");
+    if (errors[field] || errors._form) {
+      setErrors((prev) => ({ ...prev, [field]: undefined, _form: undefined }));
+    }
   }
 
   function handleSubmit(event) {
     event.preventDefault();
-    if (!formData.name.trim()) {
-      setError("Employee name is required.");
-      return;
-    }
-    if (!formData.roleTitle.trim()) {
-      setError("Job role title is required.");
-      return;
-    }
-    if (!formData.duties.trim()) {
-      setError("Please describe what this employee does.");
+    const validation = validateWithYupSync(employeeFormSchema, {
+      ...formData,
+      monthlySalary:
+        formData.monthlySalary === "" ? NaN : Number(formData.monthlySalary),
+    });
+
+    if (!validation.valid) {
+      setErrors(validation.errors);
+      toast.error("Check employee details", validation.firstMessage);
       return;
     }
 
+    setErrors({});
     onSubmit?.(formData);
   }
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-4">
-      {error ? (
+    <form onSubmit={handleSubmit} noValidate className="space-y-4">
+      {errors._form ? (
         <div className="rounded-lg border border-[#f4d2c9] bg-[#fcece8] px-3 py-2 text-xs text-[#b9503a]">
-          {error}
+          {errors._form}
         </div>
       ) : null}
 
@@ -75,6 +83,7 @@ export default function EmployeeForm({
           placeholder="e.g. Vikram Solanki"
           value={formData.name}
           onChange={(e) => handleChange("name", e.target.value)}
+          error={errors.name}
         />
         <Input
           id="emp-role"
@@ -82,6 +91,7 @@ export default function EmployeeForm({
           placeholder="e.g. Head Chef, Room Attendant"
           value={formData.roleTitle}
           onChange={(e) => handleChange("roleTitle", e.target.value)}
+          error={errors.roleTitle}
         />
         <Select
           id="emp-dept"
@@ -104,6 +114,7 @@ export default function EmployeeForm({
           placeholder="+91 98290 11402"
           value={formData.phone}
           onChange={(e) => handleChange("phone", e.target.value)}
+          error={errors.phone}
         />
         <Input
           id="emp-email"
@@ -112,6 +123,7 @@ export default function EmployeeForm({
           placeholder="staff@resortia.in"
           value={formData.email}
           onChange={(e) => handleChange("email", e.target.value)}
+          error={errors.email}
         />
         <Input
           id="emp-address"
@@ -142,8 +154,15 @@ export default function EmployeeForm({
           placeholder="Describe daily responsibilities (e.g., suite cleaning, kitchen prep, front desk check-ins...)"
           value={formData.duties}
           onChange={(e) => handleChange("duties", e.target.value)}
-          className="w-full rounded-lg border border-[#e8e6e0] bg-white px-3.5 py-2 text-sm text-[#181e1b] placeholder:text-[#8a908c] outline-none transition-colors focus:border-[#1b4332] focus:ring-2 focus:ring-[#1b4332]/15"
+          className={`w-full rounded-lg border bg-white px-3.5 py-2 text-sm text-[#181e1b] placeholder:text-[#8a908c] outline-none transition-colors focus:ring-2 ${
+            errors.duties
+              ? "border-[#b9503a] focus:border-[#b9503a] focus:ring-[#b9503a]/15"
+              : "border-[#e8e6e0] focus:border-[#1b4332] focus:ring-[#1b4332]/15"
+          }`}
         />
+        {errors.duties ? (
+          <p className="text-xs text-[#b9503a]">{errors.duties}</p>
+        ) : null}
       </div>
 
       <div className="grid grid-cols-1 gap-3.5 rounded-lg border border-[#eceae3] bg-[#faf9f6] p-3.5 sm:grid-cols-2">
@@ -154,6 +173,7 @@ export default function EmployeeForm({
           label="Monthly Salary (₹)"
           value={formData.monthlySalary}
           onChange={(e) => handleChange("monthlySalary", e.target.value)}
+          error={errors.monthlySalary}
         />
         <Select
           id="emp-pay-mode"

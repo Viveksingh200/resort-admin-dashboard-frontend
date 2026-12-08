@@ -5,6 +5,7 @@ import { Icon } from "@/components/ui/Icons";
 import Button from "@/components/ui/Button";
 import DataTable from "@/components/ui/DataTable";
 import Modal from "@/components/ui/Modal";
+import { useToast } from "@/components/ui/ToastProvider";
 import InvoiceModal, {
   InvoiceSheet,
 } from "@/features/reports/components/InvoiceModal";
@@ -31,6 +32,7 @@ function formatInr(amount) {
 }
 
 export default function ReportsPage() {
+  const toast = useToast();
   const { activeProperty, activePropertyId } = useProperties();
   const { bookings } = useBookings();
   const [periodKey, setPeriodKey] = useState("month");
@@ -234,12 +236,13 @@ export default function ReportsPage() {
   }
 
   function handleTogglePaid(invoiceId) {
+    let nextStatus = "Paid";
     setInvoices((prev) =>
-      prev.map((inv) =>
-        inv.id === invoiceId
-          ? { ...inv, status: inv.status === "Paid" ? "Pending" : "Paid" }
-          : inv
-      )
+      prev.map((inv) => {
+        if (inv.id !== invoiceId) return inv;
+        nextStatus = inv.status === "Paid" ? "Pending" : "Paid";
+        return { ...inv, status: nextStatus };
+      })
     );
     if (customBookingInvoice && customBookingInvoice.id === invoiceId) {
       setCustomBookingInvoice((prev) =>
@@ -248,6 +251,7 @@ export default function ReportsPage() {
           : null
       );
     }
+    toast.success("Invoice status updated", `${invoiceId} marked ${nextStatus}`);
   }
 
   function handleExportCsv() {

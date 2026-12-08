@@ -7,7 +7,6 @@ import { Icon } from "@/components/ui/Icons";
 import { getPageTitle } from "@/constants/navigation";
 import { signOut, useAuthSession } from "@/lib/auth";
 import { useProperties } from "@/features/properties/hooks/useProperties";
-import PropertyFormModal from "@/features/properties/components/PropertyFormModal";
 
 const ALERTS = [
   {
@@ -43,19 +42,11 @@ export default function Header({ onOpenMenu }) {
   const pathname = usePathname();
   const router = useRouter();
   const session = useAuthSession();
-  const {
-    properties,
-    activeProperty,
-    activePropertyId,
-    switchProperty,
-    addProperty,
-  } = useProperties();
+  const { activeProperty } = useProperties();
   const title = getPageTitle(pathname);
   const [showMobileSearch, setShowMobileSearch] = useState(false);
   const [showAlerts, setShowAlerts] = useState(false);
   const [showProfileMenu, setShowProfileMenu] = useState(false);
-  const [showPropertyMenu, setShowPropertyMenu] = useState(false);
-  const [isAddPropertyOpen, setIsAddPropertyOpen] = useState(false);
 
   const user = session?.user || {
     name: "Aarav Rao",
@@ -65,19 +56,18 @@ export default function Header({ onOpenMenu }) {
   };
 
   useEffect(() => {
-    if (!showAlerts && !showProfileMenu && !showPropertyMenu) return undefined;
+    if (!showAlerts && !showProfileMenu) return undefined;
 
     function handleKeyDown(event) {
       if (event.key === "Escape") {
         setShowAlerts(false);
         setShowProfileMenu(false);
-        setShowPropertyMenu(false);
       }
     }
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [showAlerts, showProfileMenu, showPropertyMenu]);
+  }, [showAlerts, showProfileMenu]);
 
   function handleSignOut() {
     setShowProfileMenu(false);
@@ -85,20 +75,14 @@ export default function Header({ onOpenMenu }) {
     router.push("/login");
   }
 
-  function handleSaveProperty(formData, options) {
-    addProperty(formData, options);
-    setIsAddPropertyOpen(false);
-  }
-
   return (
     <header className="sticky top-0 z-30 border-b border-[#eceae3] bg-[#f7f6f2]/95 backdrop-blur-xs print:hidden">
-      {showAlerts || showProfileMenu || showPropertyMenu ? (
+      {showAlerts || showProfileMenu ? (
         <div
           className="fixed inset-0 z-40 bg-[#181e1b]/15 sm:bg-transparent"
           onClick={() => {
             setShowAlerts(false);
             setShowProfileMenu(false);
-            setShowPropertyMenu(false);
           }}
           aria-hidden="true"
         />
@@ -115,114 +99,22 @@ export default function Header({ onOpenMenu }) {
             <Icon name="menu" className="h-4 w-4" />
           </button>
 
-          <div className="relative min-w-0">
-            <nav
-              aria-label="Breadcrumb"
-              className="flex min-w-0 items-center gap-1.5 text-xs"
+          <nav
+            aria-label="Breadcrumb"
+            className="flex min-w-0 items-center gap-1.5 text-xs"
+          >
+            <Link
+              href="/dashboard"
+              className="hidden truncate text-[#8a908c] hover:text-[#181e1b] sm:inline"
             >
-              <button
-                type="button"
-                onClick={() => {
-                  setShowPropertyMenu((prev) => !prev);
-                  setShowAlerts(false);
-                  setShowProfileMenu(false);
-                }}
-                aria-expanded={showPropertyMenu}
-                aria-label="Switch active property"
-                className="inline-flex max-w-[130px] items-center gap-1 rounded-md border border-[#e6e4dd] bg-white px-2 py-1 text-[11px] font-medium text-[#181e1b] transition-colors hover:bg-[#faf9f6] sm:max-w-none"
-              >
-                <Icon
-                  name="resort"
-                  className="h-3 w-3 shrink-0 text-[#1b4332]"
-                />
-                <span className="truncate">
-                  {activeProperty.shortName || activeProperty.name}
-                </span>
-                <Icon
-                  name="chevronDown"
-                  className="h-3 w-3 shrink-0 text-[#8a908c]"
-                />
-              </button>
-              <Icon
-                name="chevronRight"
-                className="hidden h-3 w-3 shrink-0 text-[#b2b7b4] sm:inline"
-              />
-              <span className="hidden truncate font-medium text-[#181e1b] sm:inline">
-                {title}
-              </span>
-            </nav>
-
-            {showPropertyMenu ? (
-              <div
-                role="region"
-                aria-label="Property switcher"
-                className="fixed inset-x-3 top-16 z-50 overflow-hidden rounded-lg border border-[#eceae3] bg-white shadow-[0_12px_32px_rgba(24,30,27,0.12)] sm:absolute sm:inset-x-auto sm:left-0 sm:top-full sm:mt-2 sm:w-72"
-              >
-                <div className="flex items-center justify-between border-b border-[#f0eee8] bg-[#faf9f6] px-3.5 py-2.5">
-                  <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.1em] text-[#7c837e]">
-                    Active Property ({properties.length})
-                  </span>
-                  <Link
-                    href="/properties"
-                    onClick={() => setShowPropertyMenu(false)}
-                    className="text-[11px] font-medium text-[#1b4332] hover:underline"
-                  >
-                    All properties
-                  </Link>
-                </div>
-
-                <div className="max-h-60 divide-y divide-[#f2f0ea] overflow-y-auto p-1">
-                  {properties.map((prop) => {
-                    const isCurrent = prop.id === activePropertyId;
-                    return (
-                      <button
-                        key={prop.id}
-                        type="button"
-                        onClick={() => {
-                          switchProperty(prop.id);
-                          setShowPropertyMenu(false);
-                        }}
-                        className={`flex w-full items-center justify-between gap-2 rounded-md px-3 py-2 text-left transition-colors ${
-                          isCurrent
-                            ? "bg-[#eaf1ec]/70 text-[#1b4332]"
-                            : "text-[#181e1b] hover:bg-[#faf9f6]"
-                        }`}
-                      >
-                        <div className="min-w-0">
-                          <p className="truncate text-xs font-medium">
-                            {prop.name}
-                          </p>
-                          <p className="truncate text-[10.5px] text-[#7c837e]">
-                            {prop.location} · {prop.totalRooms} rooms
-                          </p>
-                        </div>
-                        {isCurrent ? (
-                          <Icon
-                            name="check"
-                            className="h-3.5 w-3.5 shrink-0 text-[#1b4332]"
-                          />
-                        ) : null}
-                      </button>
-                    );
-                  })}
-                </div>
-
-                <div className="border-t border-[#f0eee8] bg-[#faf9f6] p-2">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setShowPropertyMenu(false);
-                      setIsAddPropertyOpen(true);
-                    }}
-                    className="flex w-full items-center justify-center gap-1.5 rounded-md bg-[#1b4332] px-3 py-2 text-xs font-medium text-white hover:bg-[#143527]"
-                  >
-                    <Icon name="plus" className="h-3.5 w-3.5" />
-                    <span>Add new property</span>
-                  </button>
-                </div>
-              </div>
-            ) : null}
-          </div>
+              {activeProperty.shortName || activeProperty.name}
+            </Link>
+            <Icon
+              name="chevronRight"
+              className="hidden h-3 w-3 shrink-0 text-[#b2b7b4] sm:inline"
+            />
+            <span className="truncate font-medium text-[#181e1b]">{title}</span>
+          </nav>
         </div>
 
         <div className="flex items-center gap-2">
@@ -237,7 +129,6 @@ export default function Header({ onOpenMenu }) {
               setShowMobileSearch((prev) => !prev);
               setShowAlerts(false);
               setShowProfileMenu(false);
-              setShowPropertyMenu(false);
             }}
             aria-label="Toggle quick search"
             className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[#eceae3] bg-white text-[#5a635e] hover:bg-[#faf9f6] hover:text-[#181e1b]"
@@ -251,7 +142,6 @@ export default function Header({ onOpenMenu }) {
               onClick={() => {
                 setShowAlerts((prev) => !prev);
                 setShowProfileMenu(false);
-                setShowPropertyMenu(false);
               }}
               aria-label="Notifications"
               aria-expanded={showAlerts}
@@ -344,7 +234,6 @@ export default function Header({ onOpenMenu }) {
               onClick={() => {
                 setShowProfileMenu((prev) => !prev);
                 setShowAlerts(false);
-                setShowPropertyMenu(false);
               }}
               aria-label="Account menu"
               aria-expanded={showProfileMenu}
@@ -364,14 +253,6 @@ export default function Header({ onOpenMenu }) {
                   </p>
                 </div>
                 <div className="space-y-0.5 pt-1.5">
-                  <Link
-                    href="/properties"
-                    onClick={() => setShowProfileMenu(false)}
-                    className="flex items-center gap-2 rounded-md px-2.5 py-1.5 text-xs text-[#5a635e] hover:bg-[#faf9f6] hover:text-[#181e1b]"
-                  >
-                    <Icon name="resort" className="h-3.5 w-3.5" />
-                    <span>Properties ({properties.length})</span>
-                  </Link>
                   <Link
                     href="/settings"
                     onClick={() => setShowProfileMenu(false)}
@@ -411,12 +292,6 @@ export default function Header({ onOpenMenu }) {
           </div>
         </div>
       ) : null}
-
-      <PropertyFormModal
-        isOpen={isAddPropertyOpen}
-        onClose={() => setIsAddPropertyOpen(false)}
-        onSave={handleSaveProperty}
-      />
     </header>
   );
 }

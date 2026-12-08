@@ -34,29 +34,35 @@ export default function DashboardLayout({ children }) {
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [isSidebarOpen]);
 
-  if (!session || !session.authenticated) {
-    return (
-      <div className="flex min-h-screen items-center justify-center bg-[#f7f6f2] px-4">
-        <div className="flex items-center gap-2.5 text-xs text-[#6c736f]">
-          <span className="flex h-7 w-7 items-center justify-center rounded-md bg-[#1b4332] font-serif text-sm font-semibold italic text-white">
-            R
-          </span>
-          <span>
-            {session ? "Redirecting to sign in..." : "Loading Resortia..."}
-          </span>
-        </div>
-      </div>
-    );
-  }
+  const isAuthenticated = Boolean(session?.authenticated);
 
   return (
     <div className="flex min-h-screen bg-[#f7f6f2]">
+      {!isAuthenticated ? (
+        <div
+          aria-live="polite"
+          className="fixed inset-0 z-50 flex min-h-screen items-center justify-center bg-[#f7f6f2] px-4"
+        >
+          <div className="flex items-center gap-2.5 text-xs text-[#6c736f]">
+            <span className="flex h-7 w-7 items-center justify-center rounded-md bg-[#1b4332] font-serif text-sm font-semibold italic text-white">
+              R
+            </span>
+            <span>
+              {session ? "Redirecting to sign in..." : "Loading Resortia..."}
+            </span>
+          </div>
+        </div>
+      ) : null}
+
       <Sidebar
         isOpen={isSidebarOpen}
         onClose={() => setIsSidebarOpen(false)}
       />
 
-      <div className="flex min-w-0 flex-1 flex-col">
+      <div
+        className="flex min-w-0 flex-1 flex-col"
+        aria-hidden={!isAuthenticated}
+      >
         <Header onOpenMenu={() => setIsSidebarOpen(true)} />
         <main className="mx-auto w-full max-w-[1400px] flex-1 px-4 py-4 pb-24 sm:px-6 sm:py-5 lg:px-8 lg:py-6 lg:pb-10">
           {children}

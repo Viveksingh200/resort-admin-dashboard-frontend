@@ -6,6 +6,11 @@ import Input from "@/components/ui/Input";
 import Select from "@/components/ui/Select";
 import Button from "@/components/ui/Button";
 import { Icon } from "@/components/ui/Icons";
+import { useToast } from "@/components/ui/ToastProvider";
+import {
+  propertyProfileSchema,
+  validateWithYupSync,
+} from "@/lib/validation/schemas";
 import {
   PROPERTY_STATUSES,
   PROPERTY_TYPES,
@@ -48,6 +53,7 @@ function buildInitialCategories(property) {
 
 function PropertyFormBody({ initialProperty, onSave, onCancel }) {
   const isEditing = Boolean(initialProperty);
+  const toast = useToast();
 
   const [formData, setFormData] = useState({
     name: initialProperty?.name || "",
@@ -114,15 +120,16 @@ function PropertyFormBody({ initialProperty, onSave, onCancel }) {
 
   function handleSubmit(event) {
     event.preventDefault();
-    const nextErrors = {};
+    const validation = validateWithYupSync(propertyProfileSchema, {
+      name: formData.name,
+      location: formData.location,
+      managerName: formData.managerName,
+      email: formData.email,
+      restaurantTables: Number(formData.restaurantTables),
+      gstRate: Number(formData.gstRate),
+    });
 
-    if (!formData.name.trim()) {
-      nextErrors.name = "Property name is required";
-    }
-    if (!formData.location.trim()) {
-      nextErrors.location = "City / location is required";
-    }
-
+    const nextErrors = validation.valid ? {} : { ...validation.errors };
     const validCategories = categories.filter(
       (cat) => cat.name.trim() && Number(cat.total) > 0
     );
@@ -133,6 +140,10 @@ function PropertyFormBody({ initialProperty, onSave, onCancel }) {
 
     if (Object.keys(nextErrors).length > 0) {
       setErrors(nextErrors);
+      toast.error(
+        "Check resort profile inputs",
+        validation.firstMessage || nextErrors.categories
+      );
       return;
     }
 

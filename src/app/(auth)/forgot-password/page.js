@@ -4,15 +4,40 @@ import { useState } from "react";
 import Link from "next/link";
 import Input from "@/components/ui/Input";
 import Button from "@/components/ui/Button";
+import { useToast } from "@/components/ui/ToastProvider";
+import { apiClient } from "@/lib/api-client";
+import {
+  forgotPasswordFormSchema,
+  validateWithYupSync,
+} from "@/lib/validation/schemas";
 
 export default function ForgotPasswordPage() {
+  const toast = useToast();
   const [email, setEmail] = useState("aarav@resortia.in");
+  const [emailError, setEmailError] = useState("");
   const [sent, setSent] = useState(false);
 
-  function handleSubmit(event) {
+  async function handleSubmit(event) {
     event.preventDefault();
-    if (!email.trim()) return;
+    const result = validateWithYupSync(forgotPasswordFormSchema, { email });
+    if (!result.valid) {
+      setEmailError(result.errors.email || result.firstMessage);
+      toast.error("Invalid email", result.firstMessage);
+      return;
+    }
+
+    setEmailError("");
+    if (process.env.NEXT_PUBLIC_API_URL) {
+      try {
+        await apiClient.post("/auth/forgot-password", {
+          email: result.value.email,
+        });
+      } catch {
+        // Offline UI still shows prepared instructions
+      }
+    }
     setSent(true);
+    toast.success("Recovery link prepared", `Checked ${result.value.email}`);
   }
 
   return (
@@ -37,14 +62,18 @@ export default function ForgotPasswordPage() {
           </div>
         ) : null}
 
-        <form onSubmit={handleSubmit} className="space-y-4">
+        <form onSubmit={handleSubmit} noValidate className="space-y-4">
           <Input
             id="reset-email"
             type="email"
             label="Work Email"
             placeholder="aarav@resortia.in"
             value={email}
-            onChange={(e) => setEmail(e.target.value)}
+            onChange={(e) => {
+              setEmail(e.target.value);
+              if (emailError) setEmailError("");
+            }}
+            error={emailError}
           />
           <Button type="submit" size="lg" className="w-full">
             Send Reset Link

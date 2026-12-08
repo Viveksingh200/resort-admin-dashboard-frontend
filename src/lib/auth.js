@@ -46,21 +46,32 @@ function getServerSnapshot() {
   return null;
 }
 
-export function signIn({ email, name = "Aarav Rao", role = "Owner & manager" }) {
+export function signIn({
+  email,
+  name = "Aarav Rao",
+  role = "Owner & manager",
+  initials: explicitInitials,
+  propertyId = "PROP-01",
+  token = "",
+} = {}) {
   const cleanEmail = (email || "aarav@resortia.in").trim();
-  const initials = name
-    .split(/\s+/)
-    .slice(0, 2)
-    .map((part) => part[0]?.toUpperCase() || "")
-    .join("");
+  const initials =
+    explicitInitials ||
+    name
+      .split(/\s+/)
+      .slice(0, 2)
+      .map((part) => part[0]?.toUpperCase() || "")
+      .join("");
 
   currentSession = {
     authenticated: true,
+    ...(token ? { token } : {}),
     user: {
       name,
       role,
       email: cleanEmail,
       initials: initials || "AR",
+      propertyId,
     },
   };
   hydrated = true;

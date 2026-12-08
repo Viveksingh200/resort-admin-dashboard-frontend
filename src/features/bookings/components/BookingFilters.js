@@ -1,6 +1,12 @@
 import { Icon } from "@/components/ui/Icons";
 
-const TAB_OPTIONS = ["All", "Checked in", "Arriving", "Confirmed"];
+const TAB_OPTIONS = [
+  "All",
+  "Needs Action",
+  "Checked in",
+  "Arriving",
+  "Confirmed",
+];
 const TYPE_OPTIONS = ["All Types", "OTA", "Walk-in"];
 const PAYMENT_OPTIONS = ["All Payments", "Cash", "Online"];
 

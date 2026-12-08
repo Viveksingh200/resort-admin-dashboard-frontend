@@ -11,6 +11,42 @@ export const PROPERTY_TYPES = [
 
 export const PROPERTY_STATUSES = ["Active", "Seasonal", "Under Setup"];
 
+export const SYNC_MODES = [
+  {
+    value: "ical_email",
+    label: "Free iCal (.ics) + Filtered Email Webhook (₹0/yr)",
+  },
+  {
+    value: "channel_manager_api",
+    label: "Channel Manager API Adapter (Channex / Beds24 upgrade)",
+  },
+];
+
+export const DEFAULT_CHANNEL_COMMISSIONS = {
+  "Booking.com": 15,
+  MakeMyTrip: 18,
+  Airbnb: 3,
+  Agoda: 15,
+  "Walk-in Online": 0,
+  "Walk-in Cash": 0,
+};
+
+export function createDefaultSyncConfig(shortName = "Resortia", propertyId = "PROP-01") {
+  const slug = String(shortName || propertyId)
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "")
+    .slice(0, 14) || "property";
+
+  return {
+    syncMode: "ical_email",
+    inboundForwardEmail: `${slug}.otas@inbound.resortia.in`,
+    forwardingEmailVerified: propertyId === DEFAULT_PROPERTY_ID,
+    icalPollIntervalMin: 15,
+    lastSyncAt: propertyId === DEFAULT_PROPERTY_ID ? "4 mins ago" : "Not synced yet",
+    holdLastRoomBuffer: false,
+  };
+}
+
 export const INITIAL_PROPERTIES = [
   {
     id: DEFAULT_PROPERTY_ID,
@@ -32,6 +68,8 @@ export const INITIAL_PROPERTIES = [
     phone: "+91 294 242 8800",
     email: "udaipur@resortia.in",
     createdAt: "2024-04-01",
+    syncConfig: createDefaultSyncConfig("resortia", DEFAULT_PROPERTY_ID),
+    channelCommissions: { ...DEFAULT_CHANNEL_COMMISSIONS },
     roomCategories: [
       {
         id: "suite-104",
@@ -46,6 +84,8 @@ export const INITIAL_PROPERTIES = [
         maintenance: 1,
         reserved: 1,
         isAvailableForBooking: true,
+        otaRatePendingSync: false,
+        lastRateUpdatedAt: "Synced Nov 28",
       },
       {
         id: "villa-02",
@@ -60,6 +100,8 @@ export const INITIAL_PROPERTIES = [
         maintenance: 0,
         reserved: 0,
         isAvailableForBooking: true,
+        otaRatePendingSync: false,
+        lastRateUpdatedAt: "Synced Nov 28",
       },
       {
         id: "garden-06",
@@ -74,6 +116,8 @@ export const INITIAL_PROPERTIES = [
         maintenance: 1,
         reserved: 0,
         isAvailableForBooking: true,
+        otaRatePendingSync: false,
+        lastRateUpdatedAt: "Synced Nov 28",
       },
       {
         id: "cottage-03",
@@ -88,6 +132,8 @@ export const INITIAL_PROPERTIES = [
         maintenance: 0,
         reserved: 0,
         isAvailableForBooking: true,
+        otaRatePendingSync: false,
+        lastRateUpdatedAt: "Synced Nov 28",
       },
     ],
   },
@@ -106,6 +152,85 @@ function slugify(value) {
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/(^-|-$)/g, "");
+}
+
+function computeUnitStatus(index, { occupied, maintenance, reserved }) {
+  if (index < occupied) return "Occupied";
+  if (index < occupied + reserved) return "Reserved";
+  if (index < occupied + reserved + maintenance) return "Maintenance";
+  return "Available";
+}
+
+export function buildRoomUnits(propertyId, cat, categoryIndex = 0) {
+  const propSlug = slugify(propertyId || DEFAULT_PROPERTY_ID);
+  const existingUnits = Array.isArray(cat.units) ? cat.units : [];
+  const total = Math.max(1, Number(cat.total) || 1);
+  const occupied = Math.min(total, Math.max(0, Number(cat.occupied) || 0));
+  const maintenance = Math.min(
+    Math.max(0, total - occupied),
+    Math.max(0, Number(cat.maintenance ?? cat.cleaning) || 0)
+  );
+  const reserved = Math.min(
+    Math.max(0, total - occupied - maintenance),
+    Math.max(0, Number(cat.reserved) || 0)
+  );
+
+  const baseRaw = cat.sampleRoomNumber?.trim() || String((categoryIndex + 1) * 100 + 1);
+  const baseNumeric = parseInt(baseRaw, 10);
+  const padWidth = baseRaw.length;
+  const isDefaultProp = (propertyId || DEFAULT_PROPERTY_ID) === DEFAULT_PROPERTY_ID;
+
+  return Array.from({ length: total }, (_, idx) => {
+    const existing = existingUnits[idx];
+    const derivedNum = Number.isFinite(baseNumeric)
+      ? String(baseNumeric + idx).padStart(padWidth, "0")
+      : `${baseRaw}-${idx + 1}`;
+    const roomNumber = existing?.roomNumber?.trim() || derivedNum;
+    const unitId = existing?.id || `${propSlug}-u-${slugify(cat.id || cat.name)}-${idx + 1}`;
+    const defaultBookingUrl =
+      isDefaultProp && idx < 2
+        ? `https://admin.booking.com/hotel/extranet/ical/${propSlug}-${roomNumber}.ics`
+        : "";
+    const defaultAirbnbUrl =
+      isDefaultProp && idx < 2
+        ? `https://www.airbnb.com/calendar/ical/${categoryIndex + 1}0${idx + 4}91.ics`
+        : "";
+
+    const icalFeeds = existing?.icalFeeds
+      ? {
+          bookingCom: existing.icalFeeds.bookingCom || "",
+          airbnb: existing.icalFeeds.airbnb || "",
+          makemytrip: existing.icalFeeds.makemytrip || "",
+        }
+      : {
+          bookingCom: defaultBookingUrl,
+          airbnb: defaultAirbnbUrl,
+          makemytrip: "",
+        };
+
+    const linkedCount = [
+      icalFeeds.bookingCom,
+      icalFeeds.airbnb,
+      icalFeeds.makemytrip,
+    ].filter(Boolean).length;
+
+    return {
+      id: unitId,
+      roomNumber,
+      label: `Room ${roomNumber}`,
+      status:
+        existing?.status ||
+        computeUnitStatus(idx, { occupied, maintenance, reserved }),
+      exportIcalUrl:
+        existing?.exportIcalUrl ||
+        `https://crm.resortia.in/api/ical/${propSlug}/${unitId}.ics`,
+      icalFeeds,
+      lastIcalSyncAt:
+        existing?.lastIcalSyncAt ||
+        (linkedCount > 0 ? "6 mins ago" : "No OTA URLs"),
+      syncStatus: linkedCount > 0 ? "Healthy" : "Needs URLs",
+    };
+  });
 }
 
 export function normalizeRoomCategories(propertyId, rawCategories = []) {
@@ -129,11 +254,11 @@ export function normalizeRoomCategories(propertyId, rawCategories = []) {
       const cleanName = cat.name.trim();
       const tier =
         cat.tier?.trim() || cleanName.split(/\s+/)[0] || "Signature";
+      const categoryId =
+        cat.id || `${slugify(propertyId)}-${slugify(cleanName)}-${index + 1}`;
 
-      return {
-        id:
-          cat.id ||
-          `${slugify(propertyId)}-${slugify(cleanName)}-${index + 1}`,
+      const baseCategory = {
+        id: categoryId,
         name: cleanName,
         pluralName:
           cat.pluralName?.trim() ||
@@ -147,6 +272,13 @@ export function normalizeRoomCategories(propertyId, rawCategories = []) {
         maintenance,
         reserved,
         isAvailableForBooking,
+        otaRatePendingSync: Boolean(cat.otaRatePendingSync),
+        lastRateUpdatedAt: cat.lastRateUpdatedAt || "Synced",
+      };
+
+      return {
+        ...baseCategory,
+        units: buildRoomUnits(propertyId, { ...baseCategory, units: cat.units }, index),
       };
     });
 }

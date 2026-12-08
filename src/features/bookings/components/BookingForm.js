@@ -5,6 +5,7 @@ import Link from "next/link";
 import Input from "@/components/ui/Input";
 import Select from "@/components/ui/Select";
 import Button from "@/components/ui/Button";
+import { useToast } from "@/components/ui/ToastProvider";
 import { useProperties } from "@/features/properties/hooks/useProperties";
 import { useBookings } from "../hooks/useBookings";
 import {
@@ -13,7 +14,14 @@ import {
   validateBooking,
 } from "../schemas/booking.schema";
 
-export default function BookingForm({ onSubmit }) {
+export default function BookingForm({
+  onSubmit,
+  initialRoomId = "",
+  initialRoomNumber = "",
+  initialCheckInDate = "2026-11-29",
+  initialCheckOutDate = "2026-12-01",
+}) {
+  const toast = useToast();
   const { activeProperty } = useProperties();
   const { addBooking } = useBookings();
 
@@ -33,7 +41,7 @@ export default function BookingForm({ onSubmit }) {
 
         return {
           value: cat.id,
-          label: `Room ${cat.sampleRoomNumber} · ${cat.name} (${cat.rate} · ${availabilityLabel})`,
+          label: `${cat.name} (${cat.rate} · ${availabilityLabel})`,
           disabled: isPaused,
         };
       }),
@@ -44,9 +52,10 @@ export default function BookingForm({ onSubmit }) {
     guestName: "",
     guestEmail: "",
     guestPhone: "",
-    roomId: "",
-    checkInDate: "2026-11-29",
-    checkOutDate: "2026-12-01",
+    roomId: initialRoomId,
+    roomNumber: initialRoomNumber,
+    checkInDate: initialCheckInDate,
+    checkOutDate: initialCheckOutDate,
     guestsCount: "2",
     paymentMethod: "Cash",
     paymentStatus: "Paid",
@@ -62,6 +71,38 @@ export default function BookingForm({ onSubmit }) {
     ? formData.roomId
     : (roomOptions.find((opt) => !opt.disabled) || roomOptions[0])?.value || "";
 
+  const selectedCategory = useMemo(
+    () =>
+      activeProperty.roomCategories.find((c) => c.id === selectedRoomId) ||
+      activeProperty.roomCategories[0],
+    [activeProperty.roomCategories, selectedRoomId]
+  );
+
+  const unitOptions = useMemo(() => {
+    const units = selectedCategory?.units || [];
+    if (units.length === 0 && selectedCategory) {
+      return [
+        {
+          value: selectedCategory.sampleRoomNumber,
+          label: `Room ${selectedCategory.sampleRoomNumber}`,
+        },
+      ];
+    }
+    return units.map((u) => ({
+      value: u.roomNumber,
+      label: `${u.label} (${u.status})`,
+    }));
+  }, [selectedCategory]);
+
+  const selectedRoomNumber = unitOptions.some(
+    (u) => u.value === formData.roomNumber
+  )
+    ? formData.roomNumber
+    : (
+        selectedCategory?.units?.find((u) => u.status === "Available")
+          ?.roomNumber || unitOptions[0]?.value || ""
+      );
+
   function handleChange(field, value) {
     setFormData((prev) => ({ ...prev, [field]: value }));
     if (errors[field]) {
@@ -71,20 +112,33 @@ export default function BookingForm({ onSubmit }) {
 
   function handleSubmit(event) {
     event.preventDefault();
+    const matchedUnit = selectedCategory?.units?.find(
+      (u) => u.roomNumber === selectedRoomNumber
+    );
     const payload = {
       ...formData,
       roomId: selectedRoomId,
+      unitId: matchedUnit?.id || null,
+      roomNumber: selectedRoomNumber,
       guestsCount: Number(formData.guestsCount),
     };
     const validation = validateBooking(payload);
 
     if (!validation.valid) {
       setErrors(validation.errors);
+      toast.error(
+        "Check booking inputs",
+        validation.firstMessage || "Please fill all required fields"
+      );
       return;
     }
 
     const saved = addBooking(payload);
     setCreatedRecord(saved);
+    toast.success(
+      `Booking ${saved.id} created`,
+      `${saved.guestName} · Room ${saved.roomNumber}`
+    );
     onSubmit?.(saved);
   }
 
@@ -151,11 +205,24 @@ export default function BookingForm({ onSubmit }) {
         />
         <Select
           id="roomId"
-          label="Room / Villa"
+          label="Room Category"
           options={roomOptions}
           value={selectedRoomId}
-          onChange={(e) => handleChange("roomId", e.target.value)}
+          onChange={(e) =>
+            setFormData((prev) => ({
+              ...prev,
+              roomId: e.target.value,
+              roomNumber: "",
+            }))
+          }
           error={errors.roomId}
+        />
+        <Select
+          id="roomNumber"
+          label="Assign Room Unit #"
+          options={unitOptions}
+          value={selectedRoomNumber}
+          onChange={(e) => handleChange("roomNumber", e.target.value)}
         />
         <Input
           id="checkInDate"

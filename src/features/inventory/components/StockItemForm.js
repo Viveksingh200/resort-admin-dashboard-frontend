@@ -4,6 +4,11 @@ import { useState } from "react";
 import Input from "@/components/ui/Input";
 import Select from "@/components/ui/Select";
 import Button from "@/components/ui/Button";
+import { useToast } from "@/components/ui/ToastProvider";
+import {
+  inventoryFormSchema,
+  validateWithYupSync,
+} from "@/lib/validation/schemas";
 import {
   STOCK_CATEGORIES,
   STOCK_DEPARTMENTS,
@@ -38,6 +43,7 @@ const QUICK_PRESETS = [
 ];
 
 export default function StockItemForm({ initialItem = null, onSubmit, onCancel }) {
+  const toast = useToast();
   const [formData, setFormData] = useState({
     name: initialItem?.name || "",
     department: initialItem?.department || "Restaurant",
@@ -55,7 +61,7 @@ export default function StockItemForm({ initialItem = null, onSubmit, onCancel }
     estimatedCost: initialItem?.estimatedCost === "—" ? "" : initialItem?.estimatedCost || "",
     notes: initialItem?.notes || "",
   });
-  const [error, setError] = useState("");
+  const [errors, setErrors] = useState({});
 
   const categoryOptions = (
     STOCK_CATEGORIES[formData.department] || STOCK_CATEGORIES.Restaurant
@@ -81,24 +87,30 @@ export default function StockItemForm({ initialItem = null, onSubmit, onCancel }
 
   function handleSubmit(event) {
     event.preventDefault();
-    if (!formData.name.trim()) {
-      setError("Please enter the item name (e.g., Tomatoes, Shampoo).");
-      return;
-    }
-    if (Number(formData.requiredQty) <= 0) {
-      setError("Required quantity must be at least 1.");
+    const validation = validateWithYupSync(inventoryFormSchema, {
+      ...formData,
+      currentStock:
+        formData.currentStock === "" ? NaN : Number(formData.currentStock),
+      requiredQty:
+        formData.requiredQty === "" ? NaN : Number(formData.requiredQty),
+    });
+
+    if (!validation.valid) {
+      setErrors(validation.errors);
+      toast.error("Check stock item fields", validation.firstMessage);
       return;
     }
 
+    setErrors({});
     onSubmit?.({
       ...formData,
-      currentStock: Math.max(0, Number(formData.currentStock) || 0),
-      requiredQty: Math.max(1, Number(formData.requiredQty) || 1),
+      currentStock: Math.max(0, Number(validation.value.currentStock) || 0),
+      requiredQty: Math.max(1, Number(validation.value.requiredQty) || 1),
     });
   }
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-4">
+    <form onSubmit={handleSubmit} noValidate className="space-y-4">
       {!initialItem ? (
         <div className="space-y-1.5">
           <span className="block font-mono text-[10px] font-medium uppercase tracking-[0.08em] text-[#8a908c]">
@@ -119,9 +131,9 @@ export default function StockItemForm({ initialItem = null, onSubmit, onCancel }
         </div>
       ) : null}
 
-      {error ? (
+      {errors._form ? (
         <div className="rounded-lg border border-[#f4d2c9] bg-[#fcece8] px-3 py-2 text-xs text-[#b9503a]">
-          {error}
+          {errors._form}
         </div>
       ) : null}
 
@@ -157,9 +169,10 @@ export default function StockItemForm({ initialItem = null, onSubmit, onCancel }
           placeholder="e.g. Fresh Potatoes, Shampoo 50ml"
           value={formData.name}
           onChange={(e) => {
-            setError("");
+            if (errors.name) setErrors((p) => ({ ...p, name: undefined }));
             setFormData((prev) => ({ ...prev, name: e.target.value }));
           }}
+          error={errors.name}
         />
         <Select
           id="stock-category"
@@ -176,9 +189,13 @@ export default function StockItemForm({ initialItem = null, onSubmit, onCancel }
           min="0"
           label="Current Stock"
           value={formData.currentStock}
-          onChange={(e) =>
-            setFormData((prev) => ({ ...prev, currentStock: e.target.value }))
-          }
+          onChange={(e) => {
+            if (errors.currentStock) {
+              setErrors((p) => ({ ...p, currentStock: undefined }));
+            }
+            setFormData((prev) => ({ ...prev, currentStock: e.target.value }));
+          }}
+          error={errors.currentStock}
         />
         <div className="grid grid-cols-2 gap-2">
           <Input
@@ -187,9 +204,13 @@ export default function StockItemForm({ initialItem = null, onSubmit, onCancel }
             min="1"
             label="Required Qty"
             value={formData.requiredQty}
-            onChange={(e) =>
-              setFormData((prev) => ({ ...prev, requiredQty: e.target.value }))
-            }
+            onChange={(e) => {
+              if (errors.requiredQty) {
+                setErrors((p) => ({ ...p, requiredQty: undefined }));
+              }
+              setFormData((prev) => ({ ...prev, requiredQty: e.target.value }));
+            }}
+            error={errors.requiredQty}
           />
           <Select
             id="stock-unit"

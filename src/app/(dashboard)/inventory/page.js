@@ -1,15 +1,19 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import Link from "next/link";
 import { Icon } from "@/components/ui/Icons";
 import Button from "@/components/ui/Button";
 import DataTable from "@/components/ui/DataTable";
 import Modal from "@/components/ui/Modal";
+import { useToast } from "@/components/ui/ToastProvider";
 import StockItemForm from "@/features/inventory/components/StockItemForm";
+import RestockPurchaseModal from "@/features/inventory/components/RestockPurchaseModal";
 import {
   getStockStatus,
   useInventory,
 } from "@/features/inventory/hooks/useInventory";
+import { useExpenses } from "@/features/expenses/hooks/useExpenses";
 import {
   ALL_STOCK_CATEGORIES,
   STOCK_CATEGORIES,
@@ -18,13 +22,16 @@ import {
 const TABS = ["All", "Need Restock", "Restaurant", "Resort"];
 
 export default function InventoryPage() {
-  const { items, addItem, updateItem, adjustStock, markRestocked, removeItem } =
+  const toast = useToast();
+  const { items, addItem, updateItem, markRestocked, removeItem } =
     useInventory();
+  const { summary: expenseSummary } = useExpenses();
   const [activeTab, setActiveTab] = useState("All");
   const [categoryFilter, setCategoryFilter] = useState("All Categories");
   const [search, setSearch] = useState("");
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingItemId, setEditingItemId] = useState(null);
+  const [restockingItemId, setRestockingItemId] = useState(null);
 
   const metrics = useMemo(() => {
     const restaurantCount = items.filter(
@@ -76,6 +83,23 @@ export default function InventoryPage() {
     [items, editingItemId]
   );
 
+  const restockingItem = useMemo(
+    () => items.find((i) => i.id === restockingItemId) || null,
+    [items, restockingItemId]
+  );
+
+  function handleConfirmRestock(purchaseData) {
+    if (!restockingItem) return;
+    const dept =
+      restockingItem.department === "Restaurant" ? "Restaurant" : "Hotel";
+    markRestocked(restockingItem.id, purchaseData);
+    toast.success(
+      "Stock added & expense logged",
+      `${restockingItem.name} (+${purchaseData.qtyPurchased} ${restockingItem.unit}) · ₹${Number(purchaseData.totalAmount).toLocaleString("en-IN")} in ${dept} Expenses`
+    );
+    setRestockingItemId(null);
+  }
+
   function openAddModal() {
     setEditingItemId(null);
     setIsModalOpen(true);
@@ -89,8 +113,10 @@ export default function InventoryPage() {
   function handleSaveItem(formData) {
     if (editingItem) {
       updateItem(editingItem.id, formData);
+      toast.success("Stock item updated", formData.name);
     } else {
       addItem(formData);
+      toast.success("Stock item added", formData.name);
     }
     setIsModalOpen(false);
     setEditingItemId(null);
@@ -169,29 +195,11 @@ export default function InventoryPage() {
       key: "stock",
       label: "Stock / Required",
       render: (row) => (
-        <div className="flex items-center gap-2">
-          <div className="inline-flex items-center rounded-md border border-[#eceae3] bg-[#faf9f6]">
-            <button
-              type="button"
-              onClick={() => adjustStock(row.id, -1)}
-              aria-label={`Decrease ${row.name}`}
-              className="h-7 w-7 text-xs font-medium text-[#5a635e] hover:bg-[#f2f0ea] hover:text-[#181e1b]"
-            >
-              -
-            </button>
-            <span className="min-w-8 px-1.5 text-center text-xs font-semibold tabular-nums text-[#181e1b]">
-              {row.currentStock}
-            </span>
-            <button
-              type="button"
-              onClick={() => adjustStock(row.id, 1)}
-              aria-label={`Increase ${row.name}`}
-              className="h-7 w-7 text-xs font-medium text-[#5a635e] hover:bg-[#f2f0ea] hover:text-[#181e1b]"
-            >
-              +
-            </button>
-          </div>
-          <span className="text-xs tabular-nums text-[#7c837e]">
+        <div className="flex items-baseline gap-1.5 tabular-nums">
+          <span className="text-sm font-semibold text-[#181e1b]">
+            {row.currentStock}
+          </span>
+          <span className="text-xs text-[#7c837e]">
             / {row.requiredQty} {row.unit}
           </span>
         </div>
@@ -216,19 +224,16 @@ export default function InventoryPage() {
       key: "actions",
       label: "",
       cellClassName: "text-right",
-      render: (row) => {
-        const status = getStockStatus(row);
-        return (
-          <div className="flex items-center justify-end gap-1.5">
-            {status.needsOrder ? (
-              <button
-                type="button"
-                onClick={() => markRestocked(row.id)}
-                className="rounded-md bg-[#eaf1ec] px-2 py-1 text-[11px] font-medium text-[#1b4332] hover:bg-[#dce9e0]"
-              >
-                Restock
-              </button>
-            ) : null}
+      render: (row) => (
+        <div className="flex items-center justify-end gap-1.5">
+          <button
+            type="button"
+            onClick={() => setRestockingItemId(row.id)}
+            className="inline-flex items-center gap-1 rounded-md bg-[#1b4332] px-2.5 py-1 text-[11px] font-medium text-white hover:bg-[#143527]"
+          >
+            <Icon name="plus" className="h-3 w-3" />
+            <span>Add stock</span>
+          </button>
             <button
               type="button"
               onClick={() => openEditModal(row)}
@@ -239,15 +244,17 @@ export default function InventoryPage() {
             </button>
             <button
               type="button"
-              onClick={() => removeItem(row.id)}
+              onClick={() => {
+                removeItem(row.id);
+                toast.info("Stock item removed", row.name);
+              }}
               aria-label={`Remove ${row.name}`}
               className="inline-flex h-7 w-7 items-center justify-center rounded-md text-[#7c837e] hover:bg-[#fcece8] hover:text-[#b9503a]"
             >
               <Icon name="trash" className="h-3.5 w-3.5" />
             </button>
           </div>
-        );
-      },
+      ),
     },
   ];
 
@@ -364,6 +371,35 @@ export default function InventoryPage() {
         ))}
       </section>
 
+      <section className="flex flex-col gap-3 rounded-lg border border-[#eceae3] bg-white px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs">
+          <div className="flex items-center gap-2">
+            <span className="h-2 w-2 rounded-full bg-[#9d6b43]" />
+            <span className="text-[#6c736f]">Restaurant Inventory Spend:</span>
+            <strong className="font-semibold tabular-nums text-[#181e1b]">
+              ₹{expenseSummary.inventoryRestaurantSpend.toLocaleString("en-IN")}
+            </strong>
+          </div>
+          <div className="flex items-center gap-2">
+            <span className="h-2 w-2 rounded-full bg-[#1b4332]" />
+            <span className="text-[#6c736f]">Hotel Inventory Spend:</span>
+            <strong className="font-semibold tabular-nums text-[#181e1b]">
+              ₹{expenseSummary.inventoryHotelSpend.toLocaleString("en-IN")}
+            </strong>
+          </div>
+          <span className="hidden text-[11px] text-[#8a908c] md:inline">
+            (Tracked separate from Booking Revenue)
+          </span>
+        </div>
+        <Link
+          href="/expenses"
+          className="inline-flex items-center gap-1 text-xs font-medium text-[#1b4332] hover:underline"
+        >
+          <span>View separated Expense Ledger</span>
+          <Icon name="arrowUpRight" className="h-3.5 w-3.5" />
+        </Link>
+      </section>
+
       <section className="space-y-4 rounded-lg border border-[#eceae3] bg-white p-4 shadow-[0_1px_2px_rgba(0,0,0,0.02)] sm:p-5">
         <div className="flex flex-col gap-3 border-b border-[#f0eee8] pb-0 sm:flex-row sm:items-center sm:justify-between">
           <div className="-mb-px flex items-center gap-4 overflow-x-auto">
@@ -448,41 +484,24 @@ export default function InventoryPage() {
                 </div>
 
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    <div className="inline-flex items-center rounded-md border border-[#eceae3] bg-[#faf9f6]">
-                      <button
-                        type="button"
-                        onClick={() => adjustStock(row.id, -1)}
-                        className="h-8 w-8 text-xs font-medium text-[#5a635e]"
-                      >
-                        -
-                      </button>
-                      <span className="min-w-8 px-1 text-center text-xs font-semibold tabular-nums text-[#181e1b]">
-                        {row.currentStock}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => adjustStock(row.id, 1)}
-                        className="h-8 w-8 text-xs font-medium text-[#5a635e]"
-                      >
-                        +
-                      </button>
-                    </div>
-                    <span className="text-[11px] tabular-nums text-[#7c837e]">
+                  <div className="flex items-baseline gap-1.5 tabular-nums">
+                    <span className="text-sm font-semibold text-[#181e1b]">
+                      {row.currentStock}
+                    </span>
+                    <span className="text-[11px] text-[#7c837e]">
                       / {row.requiredQty} {row.unit}
                     </span>
                   </div>
 
                   <div className="flex items-center gap-1.5">
-                    {status.needsOrder ? (
-                      <button
-                        type="button"
-                        onClick={() => markRestocked(row.id)}
-                        className="rounded-md bg-[#eaf1ec] px-2.5 py-1 text-[11px] font-medium text-[#1b4332]"
-                      >
-                        Restock
-                      </button>
-                    ) : null}
+                    <button
+                      type="button"
+                      onClick={() => setRestockingItemId(row.id)}
+                      className="inline-flex items-center gap-1 rounded-md bg-[#1b4332] px-2.5 py-1.5 text-[11px] font-medium text-white"
+                    >
+                      <Icon name="plus" className="h-3 w-3" />
+                      <span>Add stock</span>
+                    </button>
                     <button
                       type="button"
                       onClick={() => openEditModal(row)}
@@ -493,7 +512,10 @@ export default function InventoryPage() {
                     </button>
                     <button
                       type="button"
-                      onClick={() => removeItem(row.id)}
+                      onClick={() => {
+                        removeItem(row.id);
+                        toast.info("Stock item removed", row.name);
+                      }}
                       aria-label={`Remove ${row.name}`}
                       className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-[#eceae3] text-[#b9503a]"
                     >
@@ -526,6 +548,13 @@ export default function InventoryPage() {
           }}
         />
       </Modal>
+
+      <RestockPurchaseModal
+        isOpen={Boolean(restockingItem)}
+        item={restockingItem}
+        onClose={() => setRestockingItemId(null)}
+        onConfirm={handleConfirmRestock}
+      />
     </div>
   );
 }

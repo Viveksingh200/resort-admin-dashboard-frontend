@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useSyncExternalStore } from "react";
+import { apiClient, hasBackendToken, syncWithBackend } from "@/lib/api-client";
 import { INITIAL_BANK_ACCOUNTS } from "@/constants/account-data";
 import { DEFAULT_PROPERTY_ID } from "@/constants/properties-data";
 import {
@@ -12,6 +13,7 @@ const STORAGE_KEY = "resortia_bank_accounts_v1";
 
 let memoryAccounts = INITIAL_BANK_ACCOUNTS;
 let hydrated = false;
+let hydratedFromApi = false;
 const listeners = new Set();
 
 function emitChange() {
@@ -21,6 +23,14 @@ function emitChange() {
 }
 
 function loadFromStorageOnce() {
+  if (typeof window !== "undefined" && !hydratedFromApi && hasBackendToken()) {
+    hydratedFromApi = true;
+    syncWithBackend(() => apiClient.get("/accounts")).then((res) => {
+      if (Array.isArray(res?.data?.accounts)) {
+        setAccountsStore(res.data.accounts);
+      }
+    });
+  }
   if (hydrated || typeof window === "undefined") return;
   hydrated = true;
   try {
@@ -141,6 +151,7 @@ export function useBankAccounts() {
       });
       return [newAccount, ...stripped];
     });
+    syncWithBackend(() => apiClient.post("/accounts", newAccount));
     return newAccount;
   }
 
@@ -172,10 +183,12 @@ export function useBankAccounts() {
         };
       });
     });
+    syncWithBackend(() => apiClient.patch(`/accounts/${id}`, patch));
   }
 
   function removeBankAccount(id) {
     setAccountsStore((prev) => prev.filter((acc) => acc.id !== id));
+    syncWithBackend(() => apiClient.delete(`/accounts/${id}`));
   }
 
   return {

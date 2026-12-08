@@ -5,6 +5,7 @@ import { Icon } from "@/components/ui/Icons";
 import Button from "@/components/ui/Button";
 import DataTable from "@/components/ui/DataTable";
 import Modal from "@/components/ui/Modal";
+import { useToast } from "@/components/ui/ToastProvider";
 import EmployeeForm from "@/features/employees/components/EmployeeForm";
 import EmployeeDetails from "@/features/employees/components/EmployeeDetails";
 import {
@@ -20,6 +21,7 @@ import {
 const TABS = ["All Staff", "Present", "Absent / Leave", ...EMPLOYEE_DEPARTMENTS];
 
 export default function EmployeesPage() {
+  const toast = useToast();
   const {
     employees,
     addEmployee,
@@ -115,8 +117,10 @@ export default function EmployeesPage() {
   function handleSaveEmployee(formData) {
     if (editingEmployee) {
       updateEmployee(editingEmployee.id, formData);
+      toast.success("Employee updated", formData.name);
     } else {
       addEmployee(formData);
+      toast.success("Employee added", `${formData.name} added to roster`);
     }
     setIsFormOpen(false);
     setEditingId(null);
@@ -241,7 +245,11 @@ export default function EmployeesPage() {
             <select
               aria-label={`Attendance for ${row.name}`}
               value={row.attendanceToday}
-              onChange={(event) => markAttendance(row.id, event.target.value)}
+              onChange={(event) => {
+                const nextStatus = event.target.value;
+                markAttendance(row.id, nextStatus);
+                toast.success("Attendance updated", `${row.name} · ${nextStatus}`);
+              }}
               className={`h-7 rounded-full px-2.5 text-[11px] font-medium outline-none cursor-pointer ${tokens.pill}`}
             >
               {ATTENDANCE_STATUSES.map((status) => (
@@ -496,9 +504,11 @@ export default function EmployeesPage() {
                   <select
                     aria-label={`Attendance for ${row.name}`}
                     value={row.attendanceToday}
-                    onChange={(event) =>
-                      markAttendance(row.id, event.target.value)
-                    }
+                    onChange={(event) => {
+                      const nextStatus = event.target.value;
+                      markAttendance(row.id, nextStatus);
+                      toast.success("Attendance updated", `${row.name} · ${nextStatus}`);
+                    }}
                     className={`h-7 rounded-full px-2.5 text-[10.5px] font-medium outline-none ${tokens.pill}`}
                   >
                     {ATTENDANCE_STATUSES.map((status) => (
@@ -530,12 +540,19 @@ export default function EmployeesPage() {
       >
         <EmployeeDetails
           employee={selectedEmployee}
-          onMarkAttendance={markAttendance}
-          onToggleSalaryStatus={toggleSalaryStatus}
+          onMarkAttendance={(id, status) => {
+            markAttendance(id, status);
+            toast.success("Attendance updated", `${selectedEmployee?.name || id} · ${status}`);
+          }}
+          onToggleSalaryStatus={(id) => {
+            toggleSalaryStatus(id);
+            toast.success("Salary status updated", selectedEmployee?.name || id);
+          }}
           onEdit={openEditModal}
           onRemove={(id) => {
             removeEmployee(id);
             setSelectedId(null);
+            toast.info("Employee removed", selectedEmployee?.name || id);
           }}
         />
       </Modal>

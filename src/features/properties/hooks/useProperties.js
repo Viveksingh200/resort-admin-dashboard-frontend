@@ -1,9 +1,13 @@
 "use client";
 
 import { useSyncExternalStore } from "react";
+import { apiClient, hasBackendToken, syncWithBackend } from "@/lib/api-client";
 import {
+  DEFAULT_CHANNEL_COMMISSIONS,
   DEFAULT_PROPERTY_ID,
   INITIAL_PROPERTIES,
+  buildRoomUnits,
+  createDefaultSyncConfig,
   formatShortPropertyName,
   normalizeRoomCategories,
 } from "@/constants/properties-data";
@@ -18,6 +22,7 @@ const SERVER_SNAPSHOT = {
 
 let memoryState = SERVER_SNAPSHOT;
 let hydratedFromStorage = false;
+let hydratedFromApi = false;
 const listeners = new Set();
 
 function emitChange() {
@@ -60,6 +65,11 @@ function normalizePropertyRecord(prop) {
     ? categoryReservedSum
     : Math.max(0, Number(prop.reservedRooms) || 0);
 
+  const defaultSync = createDefaultSyncConfig(
+    prop.shortName || formatShortPropertyName(prop.name),
+    prop.id || DEFAULT_PROPERTY_ID
+  );
+
   return {
     ...prop,
     shortName:
@@ -70,17 +80,36 @@ function normalizePropertyRecord(prop) {
     reservedRooms,
     restaurantTables: Math.max(0, Number(prop.restaurantTables) || 6),
     gstRate: Math.max(0, Number(prop.gstRate ?? 12)),
+    syncConfig: {
+      ...defaultSync,
+      ...(prop.syncConfig || {}),
+    },
+    channelCommissions: {
+      ...DEFAULT_CHANNEL_COMMISSIONS,
+      ...(prop.channelCommissions || {}),
+    },
     roomCategories: categories,
   };
 }
 
 function loadFromStorageOnce() {
+  if (typeof window !== "undefined" && !hydratedFromApi && hasBackendToken()) {
+    hydratedFromApi = true;
+    syncWithBackend(() => apiClient.get("/property")).then((res) => {
+      if (res?.data?.id) {
+        const normalized = normalizePropertyRecord(res.data);
+        persistAndUpdate({
+          properties: [normalized],
+          activePropertyId: normalized.id,
+        });
+      }
+    });
+  }
   if (hydratedFromStorage || typeof window === "undefined") return;
   hydratedFromStorage = true;
 
   try {
     const rawList = window.localStorage.getItem(PROPERTIES_STORAGE_KEY);
-    const rawActive = window.localStorage.getItem(ACTIVE_PROPERTY_STORAGE_KEY);
 
     let nextProperties = INITIAL_PROPERTIES;
     if (rawList) {
@@ -90,12 +119,13 @@ function loadFromStorageOnce() {
       }
     }
 
-    const activeExists = nextProperties.some((p) => p.id === rawActive);
-    const nextActiveId = activeExists ? rawActive : nextProperties[0].id;
+    const primaryProperty =
+      nextProperties.find((p) => p.id === DEFAULT_PROPERTY_ID) ||
+      nextProperties[0];
 
     memoryState = {
-      properties: nextProperties,
-      activePropertyId: nextActiveId,
+      properties: [primaryProperty],
+      activePropertyId: primaryProperty.id,
     };
   } catch {
     memoryState = SERVER_SNAPSHOT;
@@ -218,6 +248,11 @@ export function useProperties() {
         `${cleanName.toLowerCase().replace(/[^a-z0-9]+/g, "")}@resortia.in`,
       createdAt: "2026-11-29",
       reservedRooms: 0,
+      syncConfig: createDefaultSyncConfig(
+        formData.shortName?.trim() || formatShortPropertyName(cleanName),
+        id
+      ),
+      channelCommissions: { ...DEFAULT_CHANNEL_COMMISSIONS },
       roomCategories: normalizedCategories,
     });
 
@@ -260,6 +295,18 @@ export function useProperties() {
       ...memoryState,
       properties: updatedList,
     });
+
+    const backendPatch = { ...patch };
+    delete backendPatch.roomCategories;
+    syncWithBackend(() => {
+      if (patch.syncConfig || patch.channelCommissions) {
+        return apiClient.patch("/property/sync-config", {
+          syncConfig: patch.syncConfig,
+          channelCommissions: patch.channelCommissions,
+        });
+      }
+      return apiClient.patch("/property", backendPatch);
+    });
   }
 
   function removeProperty(id) {
@@ -285,27 +332,37 @@ export function useProperties() {
     loadFromStorageOnce();
     const updatedList = memoryState.properties.map((prop) => {
       if (prop.id !== propertyId) return prop;
-      const nextCategories = prop.roomCategories.map((cat) =>
-        cat.id === categoryId
-          ? {
-              ...cat,
-              ...patch,
-              ...(patch.name !== undefined
-                ? {
-                    pluralName:
-                      patch.pluralName ||
-                      (patch.name.trim().endsWith("s")
-                        ? patch.name.trim()
-                        : `${patch.name.trim()}s`),
-                    tier:
-                      patch.tier ||
-                      patch.name.trim().split(/\s+/)[0] ||
-                      cat.tier,
-                  }
-                : {}),
-            }
-          : cat
-      );
+      const nextCategories = prop.roomCategories.map((cat) => {
+        if (cat.id !== categoryId) return cat;
+        const priceChanged =
+          patch.nightlyRate !== undefined &&
+          Number(patch.nightlyRate) !== Number(cat.nightlyRate);
+
+        return {
+          ...cat,
+          ...patch,
+          otaRatePendingSync:
+            patch.otaRatePendingSync !== undefined
+              ? patch.otaRatePendingSync
+              : priceChanged
+                ? true
+                : cat.otaRatePendingSync,
+          lastRateUpdatedAt: priceChanged ? "Just now" : cat.lastRateUpdatedAt,
+          ...(patch.name !== undefined
+            ? {
+                pluralName:
+                  patch.pluralName ||
+                  (patch.name.trim().endsWith("s")
+                    ? patch.name.trim()
+                    : `${patch.name.trim()}s`),
+                tier:
+                  patch.tier ||
+                  patch.name.trim().split(/\s+/)[0] ||
+                  cat.tier,
+              }
+            : {}),
+        };
+      });
       return normalizePropertyRecord({
         ...prop,
         roomCategories: normalizeRoomCategories(propertyId, nextCategories),
@@ -316,6 +373,79 @@ export function useProperties() {
       ...memoryState,
       properties: updatedList,
     });
+
+    syncWithBackend(() =>
+      patch.otaRatePendingSync === false
+        ? apiClient.post(`/rooms/categories/${categoryId}/mark-ota-synced`, {})
+        : apiClient.patch(`/rooms/categories/${categoryId}`, patch)
+    );
+  }
+
+  function markOtaRateSynced(propertyId, categoryId) {
+    updateRoomCategory(propertyId, categoryId, {
+      otaRatePendingSync: false,
+      lastRateUpdatedAt: "Marked synced just now",
+    });
+  }
+
+  function updateRoomUnit(propertyId, categoryId, unitId, patch) {
+    loadFromStorageOnce();
+    const updatedList = memoryState.properties.map((prop) => {
+      if (prop.id !== propertyId) return prop;
+      const nextCategories = prop.roomCategories.map((cat, catIdx) => {
+        if (cat.id !== categoryId) return cat;
+        const currentUnits =
+          Array.isArray(cat.units) && cat.units.length > 0
+            ? cat.units
+            : buildRoomUnits(propertyId, cat, catIdx);
+        const nextUnits = currentUnits.map((unit) => {
+          if (unit.id !== unitId) return unit;
+          const nextFeeds = patch.icalFeeds
+            ? { ...unit.icalFeeds, ...patch.icalFeeds }
+            : unit.icalFeeds;
+          const linkedCount = [
+            nextFeeds.bookingCom,
+            nextFeeds.airbnb,
+            nextFeeds.makemytrip,
+          ].filter(Boolean).length;
+
+          return {
+            ...unit,
+            ...patch,
+            label: patch.roomNumber
+              ? `Room ${patch.roomNumber.trim()}`
+              : unit.label,
+            icalFeeds: nextFeeds,
+            lastIcalSyncAt:
+              patch.lastIcalSyncAt ||
+              (linkedCount > 0 ? "Synced just now" : "No OTA URLs"),
+            syncStatus: linkedCount > 0 ? "Healthy" : "Needs URLs",
+          };
+        });
+        return {
+          ...cat,
+          units: nextUnits,
+        };
+      });
+
+      return normalizePropertyRecord({
+        ...prop,
+        syncConfig: {
+          ...prop.syncConfig,
+          lastSyncAt: "Just now",
+        },
+        roomCategories: normalizeRoomCategories(propertyId, nextCategories),
+      });
+    });
+
+    persistAndUpdate({
+      ...memoryState,
+      properties: updatedList,
+    });
+
+    syncWithBackend(() =>
+      apiClient.patch(`/rooms/categories/${categoryId}/units/${unitId}`, patch)
+    );
   }
 
   function addRoomCategory(propertyId, categoryData) {
@@ -338,6 +468,18 @@ export function useProperties() {
     persistAndUpdate({
       ...memoryState,
       properties: updatedList,
+    });
+
+    syncWithBackend(async () => {
+      await apiClient.post("/rooms/categories", categoryData);
+      const res = await apiClient.get("/property");
+      if (res?.data?.id) {
+        const normalized = normalizePropertyRecord(res.data);
+        persistAndUpdate({
+          properties: [normalized],
+          activePropertyId: normalized.id,
+        });
+      }
     });
   }
 
@@ -366,6 +508,9 @@ export function useProperties() {
         ...memoryState,
         properties: updatedList,
       });
+      syncWithBackend(() =>
+        apiClient.delete(`/rooms/categories/${categoryId}`)
+      );
     }
     return removed;
   }
@@ -379,6 +524,8 @@ export function useProperties() {
     updateProperty,
     removeProperty,
     updateRoomCategory,
+    markOtaRateSynced,
+    updateRoomUnit,
     addRoomCategory,
     removeRoomCategory,
   };

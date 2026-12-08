@@ -1,8 +1,10 @@
 "use client";
 
 import { useMemo, useSyncExternalStore } from "react";
+import { apiClient, hasBackendToken, syncWithBackend } from "@/lib/api-client";
 import { INITIAL_STOCK_ITEMS } from "@/constants/inventory-data";
 import { DEFAULT_PROPERTY_ID } from "@/constants/properties-data";
+import { createExpenseRecord } from "@/features/expenses/hooks/useExpenses";
 import {
   getActivePropertyState,
   useProperties,
@@ -12,6 +14,7 @@ const STORAGE_KEY = "resortia_inventory_v1";
 
 let memoryItems = INITIAL_STOCK_ITEMS;
 let hydrated = false;
+let hydratedFromApi = false;
 const listeners = new Set();
 
 function emitChange() {
@@ -21,6 +24,14 @@ function emitChange() {
 }
 
 function loadFromStorageOnce() {
+  if (typeof window !== "undefined" && !hydratedFromApi && hasBackendToken()) {
+    hydratedFromApi = true;
+    syncWithBackend(() => apiClient.get("/inventory")).then((res) => {
+      if (Array.isArray(res?.data?.items)) {
+        setItemsStore(res.data.items);
+      }
+    });
+  }
   if (hydrated || typeof window === "undefined") return;
   hydrated = true;
   try {
@@ -127,6 +138,7 @@ export function useInventory() {
     };
 
     setItemsStore((prev) => [newItem, ...prev]);
+    syncWithBackend(() => apiClient.post("/inventory", newItem));
     return newItem;
   }
 
@@ -134,6 +146,7 @@ export function useInventory() {
     setItemsStore((prev) =>
       prev.map((item) => (item.id === id ? { ...item, ...patch } : item))
     );
+    syncWithBackend(() => apiClient.patch(`/inventory/${id}`, patch));
   }
 
   function adjustStock(id, delta) {
@@ -144,18 +157,79 @@ export function useInventory() {
           : item
       )
     );
+    syncWithBackend(() => apiClient.patch(`/inventory/${id}`, { delta }));
   }
 
-  function markRestocked(id) {
+  function markRestocked(id, purchaseDetails = null) {
+    const existingItem = memoryItems.find((item) => item.id === id);
+    const hasCustomQty =
+      purchaseDetails?.qtyPurchased !== undefined &&
+      Number(purchaseDetails.qtyPurchased) > 0;
+    const addedQty = existingItem
+      ? hasCustomQty
+        ? Number(purchaseDetails.qtyPurchased)
+        : Math.max(0, existingItem.requiredQty - existingItem.currentStock)
+      : 0;
+
     setItemsStore((prev) =>
-      prev.map((item) =>
-        item.id === id ? { ...item, currentStock: item.requiredQty } : item
-      )
+      prev.map((item) => {
+        if (item.id !== id) return item;
+        const nextStock = hasCustomQty
+          ? item.currentStock + Number(purchaseDetails.qtyPurchased)
+          : item.requiredQty;
+        return {
+          ...item,
+          currentStock: nextStock,
+          ...(purchaseDetails?.supplier
+            ? { supplier: purchaseDetails.supplier }
+            : {}),
+        };
+      })
     );
+
+    let loggedExpense = null;
+    if (
+      existingItem &&
+      purchaseDetails &&
+      Number(purchaseDetails.totalAmount) > 0 &&
+      purchaseDetails.logExpense !== false
+    ) {
+      loggedExpense = createExpenseRecord(
+        {
+          propertyId: existingItem.propertyId || DEFAULT_PROPERTY_ID,
+          title: `${existingItem.name} (${addedQty || existingItem.requiredQty} ${existingItem.unit})`,
+          department:
+            existingItem.department === "Restaurant" ? "Restaurant" : "Hotel",
+          category: existingItem.category,
+          entryType: "Inventory Purchase",
+          stockItemId: existingItem.id,
+          qtyPurchased: addedQty || existingItem.requiredQty,
+          unit: existingItem.unit,
+          amount: Number(purchaseDetails.totalAmount),
+          date: purchaseDetails.date || "2026-11-29",
+          supplier:
+            purchaseDetails.supplier || existingItem.supplier || "Local Vendor",
+          billRef: purchaseDetails.billRef || "",
+          paymentMethod: purchaseDetails.paymentMethod || "Cash",
+          paymentStatus: purchaseDetails.paymentStatus || "Paid",
+          receiptUrl: purchaseDetails.receiptUrl || "",
+          receiptName: purchaseDetails.receiptName || "",
+          notes: purchaseDetails.notes || "Logged from Inventory add stock",
+        },
+        { syncApi: false }
+      );
+    }
+
+    syncWithBackend(() =>
+      apiClient.post(`/inventory/${id}/restock`, purchaseDetails || {})
+    );
+
+    return loggedExpense;
   }
 
   function removeItem(id) {
     setItemsStore((prev) => prev.filter((item) => item.id !== id));
+    syncWithBackend(() => apiClient.delete(`/inventory/${id}`));
   }
 
   return {

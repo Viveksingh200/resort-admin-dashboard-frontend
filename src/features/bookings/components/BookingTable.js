@@ -22,9 +22,20 @@ export default function BookingTable({
                 .join("")}
           </span>
           <div className="min-w-0">
-            <p className="truncate font-medium text-[#181e1b]">
-              {row.guestName}
-            </p>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <p className="truncate font-medium text-[#181e1b]">
+                {row.guestName}
+              </p>
+              {row.needsGuestInfo ? (
+                <span className="rounded-full bg-[#fcece8] px-1.5 py-0.5 text-[9.5px] font-medium text-[#b9503a]">
+                  Add guest
+                </span>
+              ) : row.reviewStatus === "Needs Review" ? (
+                <span className="rounded-full bg-[#f4ece4] px-1.5 py-0.5 text-[9.5px] font-medium text-[#9d6b43]">
+                  Review
+                </span>
+              ) : null}
+            </div>
             <p className="text-[10.5px] text-[#8a908c]">
               {row.paymentMethod || "Online"} · {row.totalAmount}
             </p>
@@ -126,9 +137,14 @@ export default function BookingTable({
                 />
               </div>
               <div className="min-w-0">
-                <p className="truncate text-[13px] font-medium text-[#181e1b]">
-                  {row.guestName}
-                </p>
+                <div className="flex items-center gap-1.5">
+                  <p className="truncate text-[13px] font-medium text-[#181e1b]">
+                    {row.guestName}
+                  </p>
+                  {row.needsGuestInfo || row.reviewStatus === "Needs Review" ? (
+                    <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[#b9503a]" />
+                  ) : null}
+                </div>
                 <p className="mt-0.5 truncate text-[11.5px] text-[#7c837e]">
                   Room {row.roomNumber} · {row.source}{" "}
                   <span className="font-mono text-[10px]">

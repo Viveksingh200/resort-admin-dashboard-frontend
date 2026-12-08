@@ -5,9 +5,15 @@ import Modal from "@/components/ui/Modal";
 import Input from "@/components/ui/Input";
 import Button from "@/components/ui/Button";
 import { Icon } from "@/components/ui/Icons";
+import { useToast } from "@/components/ui/ToastProvider";
+import {
+  roomCategoryFormSchema,
+  validateWithYupSync,
+} from "@/lib/validation/schemas";
 
 function RoomCategoryFormBody({ initialRoom, onSave, onCancel }) {
   const isEditing = Boolean(initialRoom);
+  const toast = useToast();
 
   const [formData, setFormData] = useState({
     name: initialRoom?.name || "",
@@ -42,35 +48,34 @@ function RoomCategoryFormBody({ initialRoom, onSave, onCancel }) {
 
   function handleSubmit(event) {
     event.preventDefault();
-    const nextErrors = {};
+    const validation = validateWithYupSync(roomCategoryFormSchema, {
+      name: formData.name,
+      sampleRoomNumber: formData.sampleRoomNumber,
+      nightlyRate: formData.nightlyRate === "" ? NaN : Number(formData.nightlyRate),
+      total: formData.total === "" ? NaN : Number(formData.total),
+      occupied: Number(formData.occupied) || 0,
+      maintenance: Number(formData.maintenance) || 0,
+      reserved: Number(formData.reserved) || 0,
+    });
 
-    if (!formData.name.trim()) {
-      nextErrors.name = "Room category name is required";
-    }
-    const rateNum = Number(formData.nightlyRate);
-    if (!Number.isFinite(rateNum) || rateNum < 500) {
-      nextErrors.nightlyRate = "Enter a valid rate (minimum ₹500)";
-    }
-    if (!Number.isFinite(totalNum) || totalNum < 1) {
-      nextErrors.total = "Total rooms must be at least 1";
-    }
-    if (overAllocated) {
-      nextErrors.allocation = `Occupied (${occupiedNum}) + Maintenance (${maintenanceNum}) + Reserved (${reservedNum}) exceeds Total Rooms (${totalNum}).`;
-    }
-
-    if (Object.keys(nextErrors).length > 0) {
+    if (!validation.valid) {
+      const nextErrors = {
+        ...validation.errors,
+        ...(validation.errors._form ? { allocation: validation.errors._form } : {}),
+      };
       setErrors(nextErrors);
+      toast.error("Check room category inputs", validation.firstMessage);
       return;
     }
 
     onSave({
-      name: formData.name.trim(),
-      sampleRoomNumber: formData.sampleRoomNumber.trim() || "101",
-      nightlyRate: Math.round(rateNum),
-      total: Math.round(totalNum),
-      occupied: Math.round(occupiedNum),
-      maintenance: Math.round(maintenanceNum),
-      reserved: Math.round(reservedNum),
+      name: validation.value.name,
+      sampleRoomNumber: validation.value.sampleRoomNumber || "101",
+      nightlyRate: Math.round(Number(validation.value.nightlyRate)),
+      total: Math.round(Number(validation.value.total)),
+      occupied: Math.round(Number(validation.value.occupied) || 0),
+      maintenance: Math.round(Number(validation.value.maintenance) || 0),
+      reserved: Math.round(Number(validation.value.reserved) || 0),
       isAvailableForBooking: Boolean(formData.isAvailableForBooking),
     });
   }

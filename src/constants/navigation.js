@@ -4,8 +4,8 @@ export const NAV_GROUPS = [
     items: [
       { href: "/dashboard", label: "Overview", icon: "dashboard" },
       { href: "/bookings", label: "Reservations", icon: "bookings" },
+      { href: "/calendar", label: "Calendar", icon: "calendar" },
       { href: "/rooms", label: "Rooms", icon: "rooms" },
-      { href: "/properties", label: "Properties", icon: "resort" },
     ],
   },
   {
@@ -14,6 +14,7 @@ export const NAV_GROUPS = [
       { href: "/calls", label: "Calls", icon: "phone", badge: "2" },
       { href: "/restaurant", label: "Restaurant", icon: "restaurant", badge: "3" },
       { href: "/inventory", label: "Inventory", icon: "inventory" },
+      { href: "/expenses", label: "Expenses", icon: "expenses" },
     ],
   },
   {
@@ -35,7 +36,6 @@ export const MOBILE_QUICK_NAV = [
 
 const EXTRA_ROUTE_TITLES = [
   { prefix: "/bookings/new", title: "New Reservation" },
-  { prefix: "/properties", title: "Properties" },
   { prefix: "/guests", title: "Guests" },
   { prefix: "/inventory", title: "Inventory" },
   { prefix: "/expenses", title: "Expenses" },

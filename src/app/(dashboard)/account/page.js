@@ -1,18 +1,22 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import Link from "next/link";
 import { Icon } from "@/components/ui/Icons";
 import Button from "@/components/ui/Button";
 import DataTable from "@/components/ui/DataTable";
 import Modal from "@/components/ui/Modal";
+import { useToast } from "@/components/ui/ToastProvider";
 import BankAccountForm from "@/features/account/components/BankAccountForm";
 import {
   formatInr,
   getBookingChannelKey,
-  parseInrAmount,
   useBankAccounts,
 } from "@/features/account/hooks/useBankAccounts";
-import { useBookings } from "@/features/bookings/hooks/useBookings";
+import {
+  computePayoutBreakdown,
+  useBookings,
+} from "@/features/bookings/hooks/useBookings";
 import { useProperties } from "@/features/properties/hooks/useProperties";
 import { PRIOR_WALKIN_CASH_TOTAL } from "@/constants/account-data";
 import { DEFAULT_PROPERTY_ID } from "@/constants/properties-data";
@@ -20,29 +24,44 @@ import { DEFAULT_PROPERTY_ID } from "@/constants/properties-data";
 const LEDGER_TABS = ["All", "OTA", "Walk-in Cash", "Walk-in Online"];
 
 export default function AccountPage() {
+  const toast = useToast();
   const { activeProperty, activePropertyId } = useProperties();
   const { accounts, addBankAccount, updateBankAccount, removeBankAccount } =
     useBankAccounts();
   const { bookings } = useBookings();
 
   const [activeTab, setActiveTab] = useState("All");
+  const [payoutMode, setPayoutMode] = useState("net");
   const [bankFilter, setBankFilter] = useState("All Accounts");
   const [search, setSearch] = useState("");
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingAccountId, setEditingAccountId] = useState(null);
 
   const summary = useMemo(() => {
-    const liveByChannel = {};
+    const grossByChannel = {};
+    const netByChannel = {};
+    let totalOtaCommission = 0;
+
     for (const booking of bookings) {
       const channel = getBookingChannelKey(booking);
-      const amount = parseInrAmount(booking.totalAmount);
-      liveByChannel[channel] = (liveByChannel[channel] || 0) + amount;
+      const payout = computePayoutBreakdown(
+        booking,
+        activeProperty.channelCommissions
+      );
+      grossByChannel[channel] =
+        (grossByChannel[channel] || 0) + payout.grossAmount;
+      netByChannel[channel] =
+        (netByChannel[channel] || 0) + payout.netPayout;
+      totalOtaCommission += payout.commissionAmount;
     }
+
+    const activeChannelTotals =
+      payoutMode === "net" ? netByChannel : grossByChannel;
 
     const enrichedAccounts = accounts.map((account) => {
       const appBreakdown = account.attachedApps.map((app) => {
         const prior = account.priorSettledByApp?.[app] || 0;
-        const live = liveByChannel[app] || 0;
+        const live = activeChannelTotals[app] || 0;
         return {
           app,
           total: prior + live,
@@ -60,14 +79,14 @@ export default function AccountPage() {
     const priorCashBase =
       activePropertyId === DEFAULT_PROPERTY_ID ? PRIOR_WALKIN_CASH_TOTAL : 0;
     const walkInCashTotal =
-      priorCashBase + (liveByChannel["Walk-in Cash"] || 0);
+      priorCashBase + (activeChannelTotals["Walk-in Cash"] || 0);
 
     const walkInOnlineBase = accounts.reduce(
       (sum, acc) => sum + (acc.priorSettledByApp?.["Walk-in Online"] || 0),
       0
     );
     const walkInOnlineTotal =
-      walkInOnlineBase + (liveByChannel["Walk-in Online"] || 0);
+      walkInOnlineBase + (activeChannelTotals["Walk-in Online"] || 0);
 
     const walkInTotal = walkInCashTotal + walkInOnlineTotal;
 
@@ -86,8 +105,9 @@ export default function AccountPage() {
       otaBankTotal,
       totalBankEarned,
       grandTotalEarned,
+      totalOtaCommission,
     };
-  }, [accounts, bookings, activePropertyId]);
+  }, [accounts, bookings, activePropertyId, activeProperty.channelCommissions, payoutMode]);
 
   const channelToAccount = useMemo(() => {
     const map = {};
@@ -106,6 +126,10 @@ export default function AccountPage() {
       const bankLabel = isCash
         ? "Front Desk Cash Vault"
         : channelToAccount[channelKey] || "Unassigned Bank";
+      const payout = computePayoutBreakdown(
+        booking,
+        activeProperty.channelCommissions
+      );
 
       return {
         id: booking.id,
@@ -115,7 +139,14 @@ export default function AccountPage() {
         channelKey,
         paymentMethod: isCash ? "Cash" : "Online",
         bankLabel,
-        amount: booking.totalAmount,
+        amount:
+          payoutMode === "net"
+            ? formatInr(payout.netPayout)
+            : formatInr(payout.grossAmount),
+        commissionNote:
+          payout.commissionPct > 0
+            ? `Gross ${formatInr(payout.grossAmount)} · -${payout.commissionPct}% fee`
+            : "0% fee (Direct)",
         settlementStatus: isCash
           ? "In Cash Drawer"
           : booking.paymentStatus === "Paid"
@@ -123,7 +154,7 @@ export default function AccountPage() {
             : "Pending",
       };
     });
-  }, [bookings, channelToAccount]);
+  }, [bookings, channelToAccount, activeProperty.channelCommissions, payoutMode]);
 
   const filteredLedger = useMemo(() => {
     const query = search.trim().toLowerCase();
@@ -177,8 +208,10 @@ export default function AccountPage() {
   function handleSaveBank(formData) {
     if (editingAccount) {
       updateBankAccount(editingAccount.id, formData);
+      toast.success("Bank account updated", `${formData.bankName} ···· ${formData.accountLast4}`);
     } else {
       addBankAccount(formData);
+      toast.success("Bank account connected", `${formData.bankName} ···· ${formData.accountLast4}`);
     }
     setIsModalOpen(false);
     setEditingAccountId(null);
@@ -271,9 +304,15 @@ export default function AccountPage() {
     },
     {
       key: "amount",
-      label: "Amount",
+      label: payoutMode === "net" ? "Net Payout" : "Gross Amount",
       headerClassName: "text-right",
-      cellClassName: "text-right font-semibold tabular-nums",
+      cellClassName: "text-right tabular-nums",
+      render: (row) => (
+        <div>
+          <p className="font-semibold text-[#181e1b]">{row.amount}</p>
+          <p className="text-[10.5px] text-[#8a908c]">{row.commissionNote}</p>
+        </div>
+      ),
     },
   ];
 
@@ -313,6 +352,42 @@ export default function AccountPage() {
           </Button>
         </div>
       </section>
+
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#eceae3] bg-white px-4 py-2.5 text-xs">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="font-medium text-[#181e1b]">Calculation Basis:</span>
+          <div className="inline-flex rounded-md border border-[#eceae3] bg-[#faf9f6] p-0.5">
+            {[
+              { key: "net", label: "Net Bank Payout (After OTA %)" },
+              { key: "gross", label: "Gross Tariff" },
+            ].map((mode) => (
+              <button
+                key={mode.key}
+                type="button"
+                onClick={() => setPayoutMode(mode.key)}
+                className={`rounded px-2.5 py-1 text-[11px] font-medium transition-colors ${
+                  payoutMode === mode.key
+                    ? "bg-[#1b4332] text-white"
+                    : "text-[#5a635e] hover:text-[#181e1b]"
+                }`}
+              >
+                {mode.label}
+              </button>
+            ))}
+          </div>
+        </div>
+        <div className="flex items-center gap-2 text-[11px] text-[#7c837e]">
+          <span>
+            Live OTA fees deducted:{" "}
+            <strong className="font-semibold tabular-nums text-[#b9503a]">
+              -{formatInr(summary.totalOtaCommission)}
+            </strong>
+          </span>
+          <Link href="/settings" className="font-medium text-[#1b4332] hover:underline">
+            Edit % in Settings
+          </Link>
+        </div>
+      </div>
 
       <section className="sm:hidden rounded-lg border border-[#143527] bg-gradient-to-br from-[#193d2e] via-[#1b4332] to-[#112a1f] p-4 text-white">
         <div className="flex items-center justify-between text-[10px]">
@@ -666,6 +741,9 @@ export default function AccountPage() {
               <div className="flex shrink-0 flex-col items-end gap-1">
                 <span className="text-xs font-semibold tabular-nums text-[#181e1b]">
                   {row.amount}
+                </span>
+                <span className="text-[9.5px] text-[#8a908c]">
+                  {row.commissionNote}
                 </span>
                 <span
                   className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${

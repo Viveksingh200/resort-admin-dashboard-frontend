@@ -1,12 +1,54 @@
 "use client";
 
 import { useMemo, useSyncExternalStore } from "react";
+import { apiClient, hasBackendToken, syncWithBackend } from "@/lib/api-client";
 import { INITIAL_BOOKINGS } from "@/constants/dashboard-data";
-import { DEFAULT_PROPERTY_ID } from "@/constants/properties-data";
+import {
+  DEFAULT_CHANNEL_COMMISSIONS,
+  DEFAULT_PROPERTY_ID,
+} from "@/constants/properties-data";
 import {
   getActivePropertyState,
   useProperties,
 } from "@/features/properties/hooks/useProperties";
+
+export function parseBookingAmount(value) {
+  if (typeof value === "number") return value;
+  const digits = String(value || "").replace(/[^\d]/g, "");
+  return Number(digits) || 0;
+}
+
+export function getCommissionRateForBooking(booking, channelCommissions = {}) {
+  if (booking.commissionPct !== undefined && booking.commissionPct !== null) {
+    return Number(booking.commissionPct) || 0;
+  }
+  if (booking.bookingType === "Walk-in") {
+    return 0;
+  }
+  const sourceKey = booking.source || "Booking.com";
+  return Number(
+    channelCommissions[sourceKey] ??
+      DEFAULT_CHANNEL_COMMISSIONS[sourceKey] ??
+      0
+  );
+}
+
+export function computePayoutBreakdown(booking, channelCommissions = {}) {
+  const grossAmount = parseBookingAmount(booking.totalAmount);
+  const commissionPct = getCommissionRateForBooking(booking, channelCommissions);
+  const commissionAmount = Math.round((grossAmount * commissionPct) / 100);
+  const netPayout =
+    booking.netPayout !== undefined && booking.netPayout !== null
+      ? Number(booking.netPayout)
+      : Math.max(0, grossAmount - commissionAmount);
+
+  return {
+    grossAmount,
+    commissionPct,
+    commissionAmount,
+    netPayout,
+  };
+}
 
 const STORAGE_KEY = "resortia_bookings_v1";
 
@@ -58,14 +100,17 @@ const INCOMING_OTA_POOL = [
     bookingType: "OTA",
     source: "Airbnb",
     otaReference: "AIR-993012",
-    syncMode: "Auto-synced",
+    icalUid: "airbnb-993012@airbnb.com",
+    syncMode: "Email + iCal",
     lastSyncedAt: "Just now",
     status: "Confirmed",
     paymentMethod: "Online",
     paymentReference: "AIR-PAYOUT-4412",
     totalAmount: "₹43,500",
     paymentStatus: "Paid",
-    notes: "Auto-synced from Airbnb channel webhook.",
+    needsGuestInfo: false,
+    reviewStatus: "Verified",
+    notes: "Parsed from Airbnb confirmation email & .ics feed.",
   },
   {
     initials: "NS",
@@ -81,21 +126,26 @@ const INCOMING_OTA_POOL = [
     checkOutDate: "2026-12-01",
     guestsCount: 2,
     bookingType: "OTA",
-    source: "Booking.com",
-    otaReference: "BDC-642190",
-    syncMode: "Auto-synced",
+    source: "MakeMyTrip",
+    otaReference: "MMT-642190",
+    icalUid: "mmt-642190@makemytrip.com",
+    syncMode: "Email + iCal",
     lastSyncedAt: "Just now",
     status: "Arriving",
     paymentMethod: "Online",
-    paymentReference: "BDC-PREPAID-6421",
+    paymentReference: "MMT-PREPAID-6421",
     totalAmount: "₹24,000",
     paymentStatus: "Paid",
-    notes: "Prepaid online via Booking.com and synced automatically.",
+    needsGuestInfo: false,
+    reviewStatus: "Needs Review",
+    syncNote: "Date amendment email detected — confirm revised check-out and net MMT payout.",
+    notes: "MakeMyTrip amendment notification parsed; verify final nights.",
   },
 ];
 
 let memoryBookings = INITIAL_BOOKINGS;
 let hydratedFromStorage = false;
+let hydratedFromApi = false;
 const listeners = new Set();
 
 function emitChange() {
@@ -108,13 +158,28 @@ function normalizeBookings(list) {
   return list.map((item) => ({
     ...item,
     propertyId: item.propertyId || DEFAULT_PROPERTY_ID,
+    needsGuestInfo: Boolean(item.needsGuestInfo),
+    reviewStatus:
+      item.reviewStatus ||
+      (item.needsGuestInfo ? "Needs Guest Info" : "Verified"),
     ...(item.bookingType === "OTA"
-      ? { paymentMethod: "Online", syncMode: "Auto-synced" }
+      ? {
+          paymentMethod: "Online",
+          syncMode: item.syncMode || "Email + iCal",
+        }
       : {}),
   }));
 }
 
 function loadFromStorageOnce() {
+  if (typeof window !== "undefined" && !hydratedFromApi && hasBackendToken()) {
+    hydratedFromApi = true;
+    syncWithBackend(() => apiClient.get("/bookings")).then((res) => {
+      if (Array.isArray(res?.data)) {
+        setBookingsStore(res.data);
+      }
+    });
+  }
   if (hydratedFromStorage || typeof window === "undefined") return;
   hydratedFromStorage = true;
   try {
@@ -244,17 +309,20 @@ export function useBookings() {
 
     const paymentMethod = formData.paymentMethod === "Online" ? "Online" : "Cash";
     const nextNum = 2045 + allBookings.length;
+    const assignedRoomNumber = formData.roomNumber?.trim() || room.roomNumber;
 
+    const newId = `RES-${nextNum}`;
     const newRecord = {
-      id: `RES-${nextNum}`,
+      id: newId,
       propertyId: currentPropId,
       initials: initials || "G",
       guestName: formData.guestName.trim(),
       guestEmail: formData.guestEmail || activeProperty.email || "guest@resortia.in",
       guestPhone: formData.guestPhone || "+91 98000 00000",
-      roomNumber: room.roomNumber,
+      unitId: formData.unitId || null,
+      roomNumber: assignedRoomNumber,
       roomTier: room.roomTier,
-      roomName: room.roomName,
+      roomName: `${assignedRoomNumber} · ${room.roomTier}`,
       roomCategory: room.roomCategory,
       dateRange: `${formatShortDate(formData.checkInDate)} – ${formatShortDate(
         formData.checkOutDate
@@ -265,8 +333,11 @@ export function useBookings() {
       bookingType: "Walk-in",
       source: "Walk-in",
       otaReference: null,
+      icalUid: `RESORTIA-${newId}`,
       syncMode: "Manual",
       lastSyncedAt: null,
+      needsGuestInfo: false,
+      reviewStatus: "Verified",
       status: formData.status || "Confirmed",
       paymentMethod,
       paymentReference:
@@ -286,6 +357,17 @@ export function useBookings() {
     };
 
     setBookingsStore((prev) => [newRecord, ...prev]);
+    syncWithBackend(async () => {
+      const res = await apiClient.post("/bookings", {
+        ...formData,
+        roomNumber: assignedRoomNumber,
+      });
+      if (res?.data?.id) {
+        setBookingsStore((prev) =>
+          prev.map((item) => (item.id === newId ? res.data : item))
+        );
+      }
+    });
     return newRecord;
   }
 
@@ -298,6 +380,14 @@ export function useBookings() {
             ? { ...patch, paymentMethod: "Online" }
             : patch;
         const updated = { ...item, ...safePatch };
+        if (safePatch.guestName) {
+          updated.initials = safePatch.guestName
+            .trim()
+            .split(/\s+/)
+            .slice(0, 2)
+            .map((part) => part[0]?.toUpperCase() || "")
+            .join("");
+        }
         if (safePatch.checkInDate || safePatch.checkOutDate) {
           updated.dateRange = `${formatShortDate(
             updated.checkInDate
@@ -306,6 +396,7 @@ export function useBookings() {
         return updated;
       })
     );
+    syncWithBackend(() => apiClient.patch(`/bookings/${id}`, patch));
   }
 
   function syncOtaChannels() {
@@ -314,15 +405,22 @@ export function useBookings() {
     let syncedBooking = null;
 
     setBookingsStore((prev) => {
+      const propBookings = prev.filter(
+        (b) => (b.propertyId || DEFAULT_PROPERTY_ID) === currentPropId
+      );
       const propertyRefs = new Set(
-        prev
-          .filter((b) => (b.propertyId || DEFAULT_PROPERTY_ID) === currentPropId)
-          .map((b) => b.otaReference)
-          .filter(Boolean)
+        propBookings.map((b) => b.otaReference).filter(Boolean)
+      );
+      const propertyUids = new Set(
+        propBookings.map((b) => b.icalUid).filter(Boolean)
       );
 
+      // Ignore RESORTIA-* outbound event UIDs to avoid iCal echo loops
       const nextIncoming = INCOMING_OTA_POOL.find(
-        (candidate) => !propertyRefs.has(candidate.otaReference)
+        (candidate) =>
+          !candidate.icalUid?.startsWith("RESORTIA-") &&
+          !propertyRefs.has(candidate.otaReference) &&
+          (!candidate.icalUid || !propertyUids.has(candidate.icalUid))
       );
 
       const refreshed = prev.map((item) =>
@@ -354,6 +452,7 @@ export function useBookings() {
 
       return refreshed;
     });
+    syncWithBackend(() => apiClient.post("/bookings/sync-ota", {}));
     return syncedBooking;
   }
 

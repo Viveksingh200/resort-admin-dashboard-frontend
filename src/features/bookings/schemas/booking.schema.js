@@ -1,3 +1,8 @@
+import {
+  bookingFormSchema,
+  validateWithYupSync,
+} from "@/lib/validation/schemas";
+
 export const PAYMENT_METHODS = ["Cash", "Online"];
 export const PAYMENT_STATUSES = ["Paid", "Deposit Only", "Pending"];
 
@@ -11,33 +16,13 @@ export const bookingSchema = {
 };
 
 export function validateBooking(payload = {}) {
-  const errors = {};
-
-  if (!payload.guestName?.trim()) {
-    errors.guestName = "Guest name is required";
-  }
-  if (!payload.roomId) {
-    errors.roomId = "Room is required";
-  }
-  if (!payload.checkInDate) {
-    errors.checkInDate = "Check-in date is required";
-  }
-  if (!payload.checkOutDate) {
-    errors.checkOutDate = "Check-out date is required";
-  }
-  if (
-    payload.checkInDate &&
-    payload.checkOutDate &&
-    payload.checkOutDate < payload.checkInDate
-  ) {
-    errors.checkOutDate = "Check-out must be on or after check-in";
-  }
-  if (!PAYMENT_METHODS.includes(payload.paymentMethod)) {
-    errors.paymentMethod = "Select Cash or Online payment";
-  }
-
+  const result = validateWithYupSync(bookingFormSchema, {
+    ...payload,
+    roomNumber: payload.roomNumber || payload.roomId || "104",
+  });
   return {
-    valid: Object.keys(errors).length === 0,
-    errors,
+    valid: result.valid,
+    errors: result.errors,
+    firstMessage: result.firstMessage,
   };
 }

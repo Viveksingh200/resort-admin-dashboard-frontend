@@ -3,6 +3,11 @@
 import { useState } from "react";
 import Input from "@/components/ui/Input";
 import Button from "@/components/ui/Button";
+import { useToast } from "@/components/ui/ToastProvider";
+import {
+  bankAccountFormSchema,
+  validateWithYupSync,
+} from "@/lib/validation/schemas";
 import { AVAILABLE_BOOKING_APPS } from "@/constants/account-data";
 
 export default function BankAccountForm({
@@ -10,6 +15,7 @@ export default function BankAccountForm({
   onSubmit,
   onCancel,
 }) {
+  const toast = useToast();
   const [formData, setFormData] = useState({
     bankName: initialAccount?.bankName || "",
     accountHolder:
@@ -21,7 +27,7 @@ export default function BankAccountForm({
     attachedApps: initialAccount?.attachedApps || [],
     isPrimary: Boolean(initialAccount?.isPrimary),
   });
-  const [error, setError] = useState("");
+  const [errors, setErrors] = useState({});
 
   function toggleApp(appName) {
     setFormData((prev) => {
@@ -37,23 +43,30 @@ export default function BankAccountForm({
 
   function handleSubmit(event) {
     event.preventDefault();
-    if (!formData.bankName.trim()) {
-      setError("Please enter the bank name (e.g., HDFC Bank, SBI).");
-      return;
-    }
-    if (!/^\d{4}$/.test(formData.accountLast4.trim())) {
-      setError("Enter the last 4 digits of the account number.");
+    const validation = validateWithYupSync(bankAccountFormSchema, {
+      bankName: formData.bankName,
+      accountLast4: formData.accountLast4,
+      ifsc: formData.ifsc.trim().toUpperCase(),
+    });
+
+    if (!validation.valid) {
+      setErrors(validation.errors);
+      toast.error("Check bank details", validation.firstMessage);
       return;
     }
 
-    onSubmit?.(formData);
+    setErrors({});
+    onSubmit?.({
+      ...formData,
+      ifsc: validation.value.ifsc,
+    });
   }
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-4">
-      {error ? (
+    <form onSubmit={handleSubmit} noValidate className="space-y-4">
+      {errors._form ? (
         <div className="rounded-lg border border-[#f4d2c9] bg-[#fcece8] px-3 py-2 text-xs text-[#b9503a]">
-          {error}
+          {errors._form}
         </div>
       ) : null}
 
@@ -64,9 +77,10 @@ export default function BankAccountForm({
           placeholder="e.g. HDFC Bank, SBI"
           value={formData.bankName}
           onChange={(e) => {
-            setError("");
+            if (errors.bankName) setErrors((p) => ({ ...p, bankName: undefined }));
             setFormData((prev) => ({ ...prev, bankName: e.target.value }));
           }}
+          error={errors.bankName}
         />
         <Input
           id="bank-last4"
@@ -75,9 +89,12 @@ export default function BankAccountForm({
           placeholder="e.g. 4821"
           value={formData.accountLast4}
           onChange={(e) => {
-            setError("");
+            if (errors.accountLast4) {
+              setErrors((p) => ({ ...p, accountLast4: undefined }));
+            }
             setFormData((prev) => ({ ...prev, accountLast4: e.target.value }));
           }}
+          error={errors.accountLast4}
         />
         <Input
           id="bank-holder"
@@ -92,9 +109,11 @@ export default function BankAccountForm({
           label="IFSC Code"
           placeholder="e.g. HDFC0001420"
           value={formData.ifsc}
-          onChange={(e) =>
-            setFormData((prev) => ({ ...prev, ifsc: e.target.value }))
-          }
+          onChange={(e) => {
+            if (errors.ifsc) setErrors((p) => ({ ...p, ifsc: undefined }));
+            setFormData((prev) => ({ ...prev, ifsc: e.target.value.toUpperCase() }));
+          }}
+          error={errors.ifsc}
         />
         <Input
           id="bank-upi"

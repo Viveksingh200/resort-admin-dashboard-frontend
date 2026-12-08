@@ -1,22 +1,34 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useState } from "react";
 import Link from "next/link";
 import { Icon } from "@/components/ui/Icons";
 import Button from "@/components/ui/Button";
+import { useToast } from "@/components/ui/ToastProvider";
 import RoomCategoryModal from "@/features/rooms/components/RoomCategoryModal";
+import RoomIcalModal from "@/features/rooms/components/RoomIcalModal";
 import { useProperties } from "@/features/properties/hooks/useProperties";
 
 const ROOM_FILTERS = ["All", "Available", "Full / Sold Out", "Paused"];
+
+const UNIT_STATUS_PILL = {
+  Available: "bg-[#eaf1ec] text-[#1b4332]",
+  Occupied: "bg-[#f2f1ec] text-[#424b47]",
+  Reserved: "bg-[#f4ece4] text-[#9d6b43]",
+  Maintenance: "bg-[#fcece8] text-[#b9503a]",
+};
 
 function formatInr(amount) {
   return `₹${(Number(amount) || 0).toLocaleString("en-IN")}`;
 }
 
 export default function RoomsPage() {
+  const toast = useToast();
   const {
     activeProperty,
     updateRoomCategory,
+    markOtaRateSynced,
+    updateRoomUnit,
     addRoomCategory,
     removeRoomCategory,
   } = useProperties();
@@ -24,19 +36,11 @@ export default function RoomsPage() {
   const [statusFilter, setStatusFilter] = useState("All");
   const [search, setSearch] = useState("");
   const [cardDrafts, setCardDrafts] = useState({});
-  const [toastMessage, setToastMessage] = useState("");
-  const toastTimerRef = useRef(null);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingRoomId, setEditingRoomId] = useState(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState(null);
-
-  useEffect(() => {
-    return () => {
-      if (toastTimerRef.current) {
-        clearTimeout(toastTimerRef.current);
-      }
-    };
-  }, []);
+  const [expandedUnitsCatId, setExpandedUnitsCatId] = useState(null);
+  const [icalUnitTarget, setIcalUnitTarget] = useState(null);
 
   const summary = useMemo(() => {
     const categories = activeProperty.roomCategories;
@@ -125,13 +129,7 @@ export default function RoomsPage() {
   );
 
   function triggerToast(message) {
-    setToastMessage(message);
-    if (toastTimerRef.current) {
-      clearTimeout(toastTimerRef.current);
-    }
-    toastTimerRef.current = setTimeout(() => {
-      setToastMessage("");
-    }, 2000);
+    toast.success("Rooms updated", message);
   }
 
   function updateDraftField(room, field, value) {
@@ -199,6 +197,32 @@ export default function RoomsPage() {
     setEditingRoomId(null);
   }
 
+  function handleCopyIcalUrl(unit) {
+    if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+      navigator.clipboard.writeText(unit.exportIcalUrl).catch(() => {});
+    }
+    triggerToast(`Copied ${unit.label} master .ics URL`);
+  }
+
+  function handleSaveUnitIcal(unitId, patch) {
+    if (!icalUnitTarget) return;
+    updateRoomUnit(activeProperty.id, icalUnitTarget.categoryId, unitId, patch);
+    setIcalUnitTarget(null);
+    triggerToast(`Saved & synced .ics feeds for Room ${patch.roomNumber}`);
+  }
+
+  const activeIcalContext = useMemo(() => {
+    if (!icalUnitTarget) return null;
+    const category = activeProperty.roomCategories.find(
+      (c) => c.id === icalUnitTarget.categoryId
+    );
+    const unit = category?.units?.find((u) => u.id === icalUnitTarget.unitId);
+    if (!category || !unit) return null;
+    return { category, unit };
+  }, [icalUnitTarget, activeProperty.roomCategories]);
+
+  const holdBufferEnabled = Boolean(activeProperty.syncConfig?.holdLastRoomBuffer);
+
   return (
     <div className="space-y-4">
       <section className="flex flex-col gap-3 rounded-lg border border-[#eceae3] bg-white p-4 shadow-[0_1px_2px_rgba(0,0,0,0.02)] sm:flex-row sm:items-center sm:justify-between sm:p-5">
@@ -226,6 +250,13 @@ export default function RoomsPage() {
         </div>
 
         <div className="hidden items-center gap-2 sm:flex">
+          <Link
+            href="/calendar"
+            className="inline-flex h-9 items-center justify-center gap-1.5 rounded-lg border border-[#eceae3] bg-[#faf9f6] px-3.5 text-xs font-medium text-[#181e1b] hover:bg-[#f2f0ea]"
+          >
+            <Icon name="calendar" className="h-3.5 w-3.5 text-[#1b4332]" />
+            <span>Calendar</span>
+          </Link>
           <Link
             href="/bookings/new"
             className="inline-flex h-9 items-center justify-center rounded-lg border border-[#eceae3] bg-[#faf9f6] px-3.5 text-xs font-medium text-[#181e1b] hover:bg-[#f2f0ea]"
@@ -641,8 +672,120 @@ export default function RoomsPage() {
                         <strong className="font-semibold text-[#1b4332]">
                           {room.isPaused ? "0 (Paused)" : `${previewFree} of ${safeTotal}`}
                         </strong>
+                        {holdBufferEnabled && !room.isPaused && previewFree === 1
+                          ? " · Hold 1 iCal buffer"
+                          : ""}
                       </span>
                     )}
+                  </div>
+
+                  {room.otaRatePendingSync ? (
+                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#e7d6c6] bg-[#faf5ef] px-3 py-2 text-[11px] text-[#84552f]">
+                      <span className="min-w-0">
+                        <strong className="font-semibold">Direct rate updated</strong> — .ics syncs dates only, update {room.rate} on OTAs.
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          markOtaRateSynced(activeProperty.id, room.id);
+                          triggerToast(`${room.name} marked synced on OTAs`);
+                        }}
+                        className="shrink-0 rounded-md border border-[#d9bfa7] bg-white px-2 py-1 text-[10.5px] font-medium text-[#84552f] hover:bg-[#f4ece4] touch-manipulation"
+                      >
+                        Mark OTAs updated
+                      </button>
+                    </div>
+                  ) : null}
+
+                  <div className="rounded-lg border border-[#eceae3] bg-[#faf9f6]">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setExpandedUnitsCatId((prev) =>
+                          prev === room.id ? null : room.id
+                        )
+                      }
+                      aria-expanded={expandedUnitsCatId === room.id}
+                      className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-[11px] transition-colors hover:bg-[#f2f0ea] touch-manipulation"
+                    >
+                      <span className="flex items-center gap-1.5 font-medium text-[#181e1b]">
+                        <Icon name="link" className="h-3.5 w-3.5 text-[#1b4332]" />
+                        <span>
+                          1-to-1 Room Units &amp; .ics Feeds ({room.units?.length || room.total})
+                        </span>
+                      </span>
+                      <span className="flex items-center gap-1.5 text-[10.5px] text-[#6c736f]">
+                        <span>
+                          {room.units?.filter((u) => u.syncStatus === "Healthy").length || 0} linked
+                        </span>
+                        <Icon
+                          name="chevronDown"
+                          className={`h-3.5 w-3.5 transition-transform ${
+                            expandedUnitsCatId === room.id ? "rotate-180" : ""
+                          }`}
+                        />
+                      </span>
+                    </button>
+
+                    {expandedUnitsCatId === room.id && room.units ? (
+                      <div className="divide-y divide-[#eceae3] border-t border-[#eceae3] bg-white px-3 py-1">
+                        {room.units.map((unit) => {
+                          const linkedCount = [
+                            unit.icalFeeds?.bookingCom,
+                            unit.icalFeeds?.airbnb,
+                            unit.icalFeeds?.makemytrip,
+                          ].filter(Boolean).length;
+
+                          return (
+                            <div
+                              key={unit.id}
+                              className="flex flex-wrap items-center justify-between gap-2 py-2 text-[11px]"
+                            >
+                              <div className="flex min-w-0 items-center gap-2">
+                                <span className="font-mono font-semibold text-[#181e1b]">
+                                  {unit.label}
+                                </span>
+                                <span
+                                  className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${
+                                    UNIT_STATUS_PILL[unit.status] ||
+                                    UNIT_STATUS_PILL.Available
+                                  }`}
+                                >
+                                  {unit.status}
+                                </span>
+                                <span className="hidden text-[#8a908c] sm:inline">
+                                  · {linkedCount}/3 OTA .ics ({unit.lastIcalSyncAt})
+                                </span>
+                              </div>
+
+                              <div className="flex items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => handleCopyIcalUrl(unit)}
+                                  className="inline-flex h-7 items-center gap-1 rounded border border-[#e3e0d7] bg-[#faf9f6] px-2 text-[10.5px] font-medium text-[#5a635e] hover:bg-[#f2f0ea] hover:text-[#181e1b] touch-manipulation"
+                                >
+                                  <Icon name="copy" className="h-3 w-3" />
+                                  <span>Copy .ics</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setIcalUnitTarget({
+                                      categoryId: room.id,
+                                      unitId: unit.id,
+                                    })
+                                  }
+                                  className="inline-flex h-7 items-center gap-1 rounded border border-[#cfe0d5] bg-[#eaf1ec] px-2 text-[10.5px] font-medium text-[#1b4332] hover:bg-[#dce9e0] touch-manipulation"
+                                >
+                                  <Icon name="settings" className="h-3 w-3" />
+                                  <span>Setup ({linkedCount}/3)</span>
+                                </button>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    ) : null}
                   </div>
                 </div>
 
@@ -730,19 +873,6 @@ export default function RoomsPage() {
         </section>
       )}
 
-      {toastMessage ? (
-        <div
-          role="status"
-          aria-live="polite"
-          className="pointer-events-none fixed inset-x-4 bottom-20 z-40 flex justify-center lg:bottom-6 lg:left-auto lg:right-6"
-        >
-          <div className="inline-flex items-center gap-2 rounded-full border border-[#143527] bg-[#1b4332] px-3.5 py-2 text-xs font-medium text-white shadow-[0_10px_24px_rgba(20,42,32,0.28)]">
-            <Icon name="check" className="h-3.5 w-3.5 text-[#88e2b2]" />
-            <span>{toastMessage}</span>
-          </div>
-        </div>
-      ) : null}
-
       <RoomCategoryModal
         isOpen={isModalOpen}
         room={editingRoom}
@@ -752,6 +882,15 @@ export default function RoomsPage() {
           setEditingRoomId(null);
         }}
         onSave={handleSaveModal}
+      />
+
+      <RoomIcalModal
+        isOpen={Boolean(activeIcalContext)}
+        roomCategory={activeIcalContext?.category || null}
+        unit={activeIcalContext?.unit || null}
+        onClose={() => setIcalUnitTarget(null)}
+        onSave={handleSaveUnitIcal}
+        onCopyExport={handleCopyIcalUrl}
       />
     </div>
   );

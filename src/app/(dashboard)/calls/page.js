@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import { Icon } from "@/components/ui/Icons";
 import Button from "@/components/ui/Button";
 import Modal from "@/components/ui/Modal";
+import { useToast } from "@/components/ui/ToastProvider";
 import CallRecordingPlayer from "@/features/calls/components/CallRecordingPlayer";
 import { CALL_LOGS } from "@/constants/calls-data";
 
@@ -22,6 +23,7 @@ const CALLBACK_BADGE = {
 };
 
 export default function CallsPage() {
+  const toast = useToast();
   const [calls, setCalls] = useState(CALL_LOGS);
   const [activeTab, setActiveTab] = useState("All");
   const [search, setSearch] = useState("");
@@ -75,6 +77,8 @@ export default function CallsPage() {
   );
 
   function toggleResolved(callId) {
+    let nextLabel = "";
+    let caller = "";
     setCalls((prev) =>
       prev.map((call) => {
         if (call.id !== callId) return call;
@@ -82,9 +86,14 @@ export default function CallsPage() {
           call.callbackStatus === "Needs callback"
             ? "Followed up"
             : "Needs callback";
+        nextLabel = nextStatus;
+        caller = call.callerName;
         return { ...call, callbackStatus: nextStatus };
       })
     );
+    if (caller) {
+      toast.success(`Call status: ${nextLabel}`, caller);
+    }
   }
 
   function handleExportCsv() {
